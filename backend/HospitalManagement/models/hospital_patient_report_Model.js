@@ -38,6 +38,7 @@ const hospital_patient_report = Schema({
 
 })
 
+//validation
 hospital_patient_report.statics.createNew= async function (fname,lname,guardian,DoctorName,AmbulanceID,FirstAid,Disease,Symptoms) {
     if(!fname|| !lname|| !guardian|| !DoctorName|| !AmbulanceID|| !FirstAid|| !Disease|| !Symptoms){
         throw Error ('All field must be fill');
