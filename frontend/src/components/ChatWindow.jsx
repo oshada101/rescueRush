@@ -1,49 +1,88 @@
-import React, { useState, useEffect,useContext } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuthContext } from '../hooks/useAuthContext';
 import { io } from 'socket.io-client';
 import { useNavigate } from "react-router-dom";
 import { DetailHospitalContext } from '../context/DetailHospitalContext';
-
+import { Menu, X, Send } from 'lucide-react';
 
 function ChatWindow() {
     const currentDate = new Date().toLocaleDateString();
     const { user } = useAuthContext();
     const [message, setMessage] = useState("");
-    const {socket,setsocket,paramedicId,setParamedicId,Allmessages, setAllMessages}=useContext(DetailHospitalContext)
-    
-    
+    const { socket, setSocket, paramedicId, setParamedicId, Allmessages, setAllMessages } = useContext(DetailHospitalContext);
+    const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+    const navigate = useNavigate();
 
-    const sendMessage=()=>{
-        console.log("Hello")
-        console.log(paramedicId)
-        socket.emit("SendMessage",{
+    useEffect(() => {
+        if (!socket) {
+            const newSocket = io('your-socket-server-url'); 
+            setSocket(newSocket);
+
+            newSocket.on('ReceiveMessage', (data) => {
+                setAllMessages((prevMessages) => [...prevMessages, data.message]);
+            });
+
+            return () => newSocket.disconnect();
+        }
+    }, [socket, setSocket, setAllMessages]);
+
+    const sendMessage = () => {
+        if (!message.trim()) return;
+        socket.emit("SendMessage", {
             receiverId: paramedicId,
             message: message
         });
-        setAllMessages((prevMessages) => [...prevMessages,message ]);
+        setAllMessages((prevMessages) => [...prevMessages, {text : message, isSender : true}]);
+        setMessage(""); // Clear input
     };
 
     return (
-        <div>
-            <div className='flex flex-row'>
-                <div className='h-screen bg-[#EC221F] p-10 w-80 flex flex-col space-y-8 '>
-                    <h1 className='text-white text-2xl'>{user.firstName} {user.lastName}</h1>
-                    <Link to="/hospital/HospitalStaffDashBoard"><h3 className='text-white hover:bg-[#B61E1E] hover:rounded-xl p-3'>Doctor Details</h3></Link>
-                    <Link to="/hospital/AmbulanceArrivalTime"><h3 className='text-white hover:bg-[#B61E1E] hover:rounded-xl p-3'>Ambulance Arrival Time</h3></Link>
-                    <Link to="/hospital/HospitalDetail"><h3 className='text-white hover:bg-[#B61E1E] hover:rounded-xl p-3'>Hospital details</h3></Link>
-                    <Link to="/hospital/Report"><h3 className='text-white hover:bg-[#B61E1E] hover:rounded-xl p-3'>Report</h3></Link>
-                    <Link to="/hospital/ChatWindow"><h3 className='text-white hover:bg-[#B61E1E] hover:rounded-xl p-3'>Chat Window</h3></Link>
+        <div className="flex min-h-screen bg-gray-100">
+            {/* Sidebar */}
+            <div className={`bg-red-600 text-white flex flex-col transition-all duration-300 ${isSidebarOpen ? 'w-64' : 'w-16'} p-4`}>
+                <div className="flex items-center justify-between mb-6">
+                    {isSidebarOpen && <h1 className="text-xl font-semibold">{user.firstName} {user.lastName}</h1>}
+                    <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2 rounded-lg hover:bg-red-700">
+                        {isSidebarOpen ? <X size={24} /> : <Menu size={24} />}
+                    </button>
                 </div>
+                <nav className="flex flex-col space-y-2">
+                    <Link to="/hospital/HospitalStaffDashBoard" className="flex items-center py-2 px-4 rounded-lg hover:bg-red-700 transition">
+                        {isSidebarOpen && <span>Doctor Details</span>}
+                        {!isSidebarOpen && <span className="text-xl">📋</span>}
+                    </Link>
+                    
+                    <Link to="/hospital/HospitalDetail" className="flex items-center py-2 px-4 rounded-lg hover:bg-red-700 transition">
+                        {isSidebarOpen && <span>Hospital Details</span>}
+                        {!isSidebarOpen && <span className="text-xl">🏥</span>}
+                    </Link>
+                    <Link to="/hospital/Report" className="flex items-center py-2 px-4 rounded-lg hover:bg-red-700 transition">
+                        {isSidebarOpen && <span>Report</span>}
+                        {!isSidebarOpen && <span className="text-xl">📊</span>}
+                    </Link>
+                    <Link to="/hospital/ChatWindow" className="flex items-center py-2 px-4 rounded-lg hover:bg-red-700 transition">
+                        {isSidebarOpen && <span>Chat Window</span>}
+                        {!isSidebarOpen && <span className="text-xl">💬</span>}
+                    </Link>
+                </nav>
+            </div>
 
-                <div className="w-1/2 bg-white rounded-lg shadow-md p-5 border border-black mx-auto mt-12">
-                    <h1 className="text-center text-3xl font-bold my-5">Messenger</h1>
+            {/* Main Content */}
+            <div className="flex-1 p-6 overflow-auto">
+                <div className="flex justify-between items-center mb-6">
+                    <h1 className="text-2xl font-bold text-gray-800">Messenger</h1>
+                    <span className="text-gray-600">{currentDate}</span>
+                </div>
 
                     <div className="h-96 overflow-y-auto mb-4 border border-gray-300 p-4 rounded-md bg-gray-100">
                         {Allmessages.map((msg, index) => (
-                        <p key={index} className="mb-2 p-2 bg-blue-100 rounded-md break-words">
-                            {msg}
-                        </p>
+                         <p key={index} className={`mb-2 p-2 break-words rounded-md ${msg.isSender
+                    ? "bg-green-200 text-right self-end max-w-[70%] ml-auto" 
+                    : "bg-gray-300 text-left self-start max-w-[70%] mr-auto"}`}
+                                >
+                                    {msg.text}
+                                </p>
                         ))}
                     </div>
 
@@ -52,19 +91,21 @@ function ChatWindow() {
                         type="text"
                         className="flex-1 p-2 border border-gray-300 rounded-md outline-none"
                         placeholder="Enter your message"
+                        value={message}
                         onChange={(e) => setMessage(e.target.value)}
                         />
-                        <button onClick={sendMessage} className="bg-blue-500 text-white px-4 py-2 rounded-xl hover:bg-blue-700">
-                        Send
+                        <button
+                            onClick={sendMessage}
+                            className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition flex items-center"
+                            disabled={!message.trim()}
+                        >
+                            <Send size={18} className="mr-2" />
+                            Send
                         </button>
                     </div>
-</div>
-
-
+                </div>
             </div>
-        </div>
-       
-    );
+     );
 }
 
 export default ChatWindow;
