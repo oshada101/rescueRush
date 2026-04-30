@@ -30,9 +30,9 @@ export const maintainerLogin = async(req, res) => {
 }
 
 export const registerVehicle = async(req, res) => {
-    const {vin, status, location} = req.body 
+    const {vin, status, location} = req.body
 
-    try { 
+    try {
         const vehicle = await Vehicle.registerVehicle(vin, location, status)
 
         res.status(200).json({msg: "vehicle is registered"})
@@ -40,3 +40,19 @@ export const registerVehicle = async(req, res) => {
         res.status(400).json({error: error.message})
     }
 }
+
+export const updateVehicleStatus = async (req, res) => {
+    const { vin } = req.params;
+    const { status } = req.body;
+    const allowed = ["active", "offline", "broken"];
+    if (!allowed.includes(status)) {
+        return res.status(400).json({ error: "Invalid status. Must be active, offline, or broken." });
+    }
+    try {
+        const vehicle = await Vehicle.findOneAndUpdate({ vin }, { status }, { new: true });
+        if (!vehicle) return res.status(404).json({ error: "Vehicle not found" });
+        res.status(200).json(vehicle);
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+};

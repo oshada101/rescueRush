@@ -45,6 +45,45 @@ export const driverLogin = async(req, res) => {
     }
 }
 
+export const getInventory = async (req, res) => {
+    const { vin } = req.params
+    const user = req.user
+    try {
+        const vehicle = await Vehicle.findOne({ vin })
+        if (!vehicle) return res.status(404).json({ error: "Vehicle not found" })
+        if (user.role === 'driver' && !vehicle.driver?.equals(user._id)) {
+            return res.status(403).json({ error: "Not your vehicle" })
+        }
+        res.status(200).json(vehicle.inventory)
+    } catch (error) {
+        res.status(400).json({ error: error.message })
+    }
+}
+
+export const updateInventoryItem = async (req, res) => {
+    const { vin, itemName } = req.params
+    const { quantity } = req.body
+    const user = req.user
+    try {
+        if (quantity === undefined || isNaN(quantity) || quantity < 0) {
+            return res.status(400).json({ error: "Invalid quantity" })
+        }
+        const vehicle = await Vehicle.findOne({ vin })
+        if (!vehicle) return res.status(404).json({ error: "Vehicle not found" })
+        if (user.role === 'driver' && !vehicle.driver?.equals(user._id)) {
+            return res.status(403).json({ error: "Not your vehicle" })
+        }
+        const item = vehicle.inventory.find(i => i.itemName === itemName)
+        if (!item) return res.status(404).json({ error: "Item not found" })
+        item.quantity = Number(quantity)
+        item.lastUpdated = new Date()
+        await vehicle.save()
+        res.status(200).json(item)
+    } catch (error) {
+        res.status(400).json({ error: error.message })
+    }
+}
+
 export const driverLogout = async(req, res) => {
     const vehicle = req.vehicle
     const user = req.user

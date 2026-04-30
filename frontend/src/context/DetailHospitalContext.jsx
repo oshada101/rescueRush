@@ -32,6 +32,7 @@ import { io } from "socket.io-client";
         const[socket,setsocket]=useState(null)
         const [paramedicId,setParamedicId]=useState(null)   //Store paramedic ID
         const [Allmessages, setAllMessages] = useState([]);
+        const [preArrivalMap, setPreArrivalMap] = useState({});
         const [state,dispatch] = useReducer(detailsReducer,{
       })
 
@@ -74,7 +75,7 @@ import { io } from "socket.io-client";
 
             console.log("Entered hospital useffect")
 
-            const Newsocket = io("http://localhost:4700", {
+            const Newsocket = io("http://localhost:4000/chat", {
                 auth: { token: user.token },
             });
 
@@ -95,7 +96,11 @@ import { io } from "socket.io-client";
 
             Newsocket.on("RecieveMessage", (data) => {
                 console.log("Received message from hospital:", data);
-                setAllMessages((prevMessages) => [...prevMessages, {text : data, isSender : false}]);
+                if (data && data.type === "pre_arrival" && data.patient?.name) {
+                    setPreArrivalMap(prev => ({ ...prev, [data.patient.name]: data }));
+                } else {
+                    setAllMessages((prevMessages) => [...prevMessages, {text : data, isSender : false}]);
+                }
             });
 
             Newsocket.on("disconnect", () => {
@@ -114,15 +119,17 @@ import { io } from "socket.io-client";
 
 
       return (
-        <DetailHospitalContext.Provider value={{ 
+        <DetailHospitalContext.Provider value={{
             ...state,
              dispatch,
-             socket,       //Acess the current state
-             setsocket,     //Updare the state
+             socket,
+             setsocket,
              paramedicId,
              setParamedicId,
              setAllMessages,
-             Allmessages}}>
+             Allmessages,
+             preArrivalMap,
+             setPreArrivalMap}}>
             {children}
         </DetailHospitalContext.Provider>
     )

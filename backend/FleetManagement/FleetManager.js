@@ -1,10 +1,17 @@
 import Vehicle from "../VehicleManagement/models/vehicleModel.js";
+import Patient from "../shared/models/patientModel.js";
+import Hospital from "../shared/models/hospitalModel.js";
+import { redisClient } from "../shared/redis.js";
+import GpsHistory from "../shared/models/gpsHistoryModel.js";
+import { getETA, haversineFallback } from "../shared/osrm.js";
+import { sendToUser } from "../PatientManagement/ChatSocket.js";
 
 import FleetSocket from "./FleetSocket.js";
 import OngoingEmergencyManager from "./OngoingEmergencyManager.js";
+import AIEngine from "../CommandCenter/AIEngine.js";
 
 class FleetManager {
-    constructor(server) {
+    constructor(io) {
         console.log("fleet manager started");
         if (FleetManager.instance) {
             return FleetManager.instance;
@@ -12,13 +19,20 @@ class FleetManager {
         FleetManager.instance = this;
 
         this.emergencyManager = new OngoingEmergencyManager(this);
-        this.fleetSocket = new FleetSocket(server, this);
+        this.fleetSocket = new FleetSocket(io, this);
 
         this.socketToVehicle = {};
         this.activeVehicles = new Map();
 
         this.socketToCallop = {};
         this.activeCallop = new Map();
+
+        // AI engine — needs commandNs from FleetSocket
+        this.aiEngine = new AIEngine(
+            this.fleetSocket.getCommandNamespace(),
+            redisClient
+        );
+        this.aiEngine.startHotspotScheduler();
     }
 
     async addActiveCallop(socketId, user) {
@@ -123,6 +137,10 @@ class FleetManager {
         // add new emergency to the emergency manager
         await this.emergencyManager.addEmergency(emergency, nearestVehicleIds);
 
+        // Fire-and-forget AI recommendation
+        this.aiEngine.computeRecommendations(emergency._id.toString())
+            .catch((err) => console.error("[AIEngine] computeRecommendations error:", err.message));
+
         // Notify up to 5 vehicles nearby
         for (let i = 0; i < 5; i++) {
             const vehicleId = this.emergencyManager.nextNearVehicleId(
@@ -160,6 +178,10 @@ class FleetManager {
 
             //update the vehicle status
             await Vehicle.findByIdAndUpdate(vehicleId, { status: "working" });
+
+            // Check coverage gaps after vehicle becomes working
+            this.aiEngine.checkCoverageGaps(vehicleId.toString())
+                .catch((err) => console.error("[AIEngine] checkCoverageGaps error:", err.message));
 
             //todo: error handling
 
@@ -236,6 +258,10 @@ class FleetManager {
 
             await Vehicle.findByIdAndUpdate(vehicleId, { status: "active" });
 
+            // Check coverage gaps after vehicle returns to active
+            this.aiEngine.checkCoverageGaps(vehicleId.toString())
+                .catch((err) => console.error("[AIEngine] checkCoverageGaps error:", err.message));
+
             this.fleetSocket.sendMessage(
                 socketId,
                 "reject_confirm",
@@ -297,6 +323,55 @@ class FleetManager {
                 "location_update_successful",
                 updatedVehicle
             );
+
+            // Extract lat/lng from location payload
+            const coords = location.location;
+            const lat = coords.lat ?? coords.coordinates?.[1];
+            const lng = coords.lng ?? coords.coordinates?.[0];
+
+            if (lat != null && lng != null) {
+                const updatedAt = new Date().toISOString();
+                const vehicleIdStr = vehicleId.toString();
+
+                // Fire-and-forget: update Redis location hash
+                redisClient.hset(`vehicle:location:${vehicleIdStr}`, {
+                    lat,
+                    lng,
+                    updatedAt,
+                }).catch((err) => console.error("[Redis] hset location error:", err.message));
+
+                // Fire-and-forget: publish to fleet:events
+                redisClient.publish(
+                    "fleet:events",
+                    JSON.stringify({ type: "location", vehicleId: vehicleIdStr, coords: { lat, lng } })
+                ).catch((err) => console.error("[Redis] publish location error:", err.message));
+
+                // Fire-and-forget: write GPS history to MongoDB
+                const activeEmergency = this.emergencyManager.getEmergencyByVehicleId(vehicleIdStr);
+                GpsHistory.create({
+                    vehicle: vehicleId,
+                    location: { type: "Point", coordinates: [lng, lat] },
+                    emergency: activeEmergency ? activeEmergency.id : null,
+                    recordedAt: new Date(),
+                }).catch((err) => console.error("[GpsHistory] create error:", err.message));
+
+                // Emit directly to callop watching this vehicle's emergency
+                if (activeEmergency) {
+                    try {
+                        const callopId = activeEmergency.getCallopId();
+                        const callopSocketId = this.getCallopSockFromId(callopId);
+                        if (callopSocketId) {
+                            this.fleetSocket.sendMessage(callopSocketId, "vehicle_location_update", {
+                                vehicleId: vehicleIdStr,
+                                coords: { lat, lng },
+                                updatedAt: new Date(),
+                            });
+                        }
+                    } catch (err) {
+                        console.error("[FleetManager] callop notify error:", err.message);
+                    }
+                }
+            }
         } catch (error) {
             this.fleetSocket.sendMessage(
                 socketId,
@@ -304,6 +379,14 @@ class FleetManager {
                 error.message
             ); // send error message
         }
+    }
+
+    // Publish an event to the fleet:events Redis channel (used by command center subscriber)
+    notifyCommandCenter(type, payload) {
+        redisClient.publish(
+            "fleet:events",
+            JSON.stringify({ type, ...payload })
+        ).catch((err) => console.error("[Redis] notifyCommandCenter error:", err.message));
     }
 
     // handle hospital selection by patient management
@@ -340,7 +423,97 @@ class FleetManager {
             throw error;
         }
 
+        // Fire-and-forget: push pre-arrival notification to hospital staff via ChatSocket
+        this.sendHospitalPreNotification(patientId, vehicle._id, hospital._id)
+            .catch((err) => console.error("[PreNotification] Error:", err.message));
+
         return;
+    }
+
+    // Send a pre-arrival notification to the hospital staff connected via ChatSocket.
+    // Fetches patient vitals, computes ETA using OSRM (falls back to Haversine), then emits
+    // a RecieveMessage event to the hospital's connected staff socket.
+    // Fire-and-forget — caller should not await.
+    async sendHospitalPreNotification(patientId, vehicleId, hospitalId) {
+        try {
+            // 1. Fetch patient data
+            const patient = await Patient.findById(patientId).lean();
+            if (!patient) {
+                console.warn(`[PreNotification] Patient ${patientId} not found — skipping`);
+                return;
+            }
+
+            // 2. Fetch hospital data (need location and staff user_id)
+            const hospital = await Hospital.findById(hospitalId).lean();
+            if (!hospital) {
+                console.warn(`[PreNotification] Hospital ${hospitalId} not found — skipping`);
+                return;
+            }
+
+            // 3. Fetch vehicle for current location and VIN
+            const vehicle = await Vehicle.findById(vehicleId).lean();
+            if (!vehicle) {
+                console.warn(`[PreNotification] Vehicle ${vehicleId} not found — skipping`);
+                return;
+            }
+
+            // 4. Compute ETA from vehicle to hospital
+            let etaMinutes = null;
+            try {
+                const vehicleCoords = vehicle.location?.coordinates; // [lng, lat]
+                const hospitalCoords = [hospital.location.long, hospital.location.lat]; // [lng, lat]
+                if (vehicleCoords && vehicleCoords.length === 2) {
+                    const eta = await getETA(vehicleCoords, hospitalCoords);
+                    etaMinutes = Math.round(eta.durationSeconds / 60);
+                }
+            } catch (osrmErr) {
+                console.warn(`[PreNotification] OSRM unavailable, using Haversine fallback: ${osrmErr.message}`);
+                try {
+                    const vehicleCoords = vehicle.location?.coordinates;
+                    const hospitalCoords = [hospital.location.long, hospital.location.lat];
+                    if (vehicleCoords && vehicleCoords.length === 2) {
+                        const fallback = haversineFallback(vehicleCoords, hospitalCoords);
+                        // Rough estimate: assume 40 km/h average speed
+                        etaMinutes = Math.round((fallback.distanceMeters / 1000 / 40) * 60);
+                    }
+                } catch (haversineErr) {
+                    console.warn(`[PreNotification] Haversine fallback failed: ${haversineErr.message}`);
+                }
+            }
+
+            // 5. Build pre-arrival payload per CONTRACTS.md § Pre-Arrival Notification
+            const payload = {
+                type: "pre_arrival",
+                patient: {
+                    name:          patient.name || null,
+                    age:           patient.age || null,
+                    emergencyType: patient.emergencyType || null,
+                    triageLevel:   null, // task-07c not yet integrated
+                    bloodPressure: patient.bloodPressure || null,
+                    pulse:         patient.pulse || null,
+                    temperature:   patient.temperature || null,
+                    etaMinutes:    etaMinutes,
+                    ambulanceVin:  vehicle.vin,
+                },
+            };
+
+            // 6. Look up hospital staff socket via hospital user_id and send
+            const hospitalUserId = hospital.user_id?.toString();
+            if (!hospitalUserId) {
+                console.warn(`[PreNotification] Hospital ${hospitalId} has no user_id — cannot deliver notification`);
+                return;
+            }
+
+            const delivered = sendToUser(hospitalUserId, "RecieveMessage", payload);
+            if (!delivered) {
+                console.log(`[PreNotification] Hospital staff (userId=${hospitalUserId}) not connected to ChatSocket — skipping`);
+            } else {
+                console.log(`[PreNotification] Pre-arrival notification sent to hospital staff (userId=${hospitalUserId})`);
+            }
+        } catch (err) {
+            // Do not rethrow — this is a fire-and-forget notification
+            console.error("[PreNotification] Unexpected error:", err.message);
+        }
     }
 
     // handle the patient drop off to the hospital
@@ -373,7 +546,11 @@ class FleetManager {
             }
 
             await Vehicle.findByIdAndUpdate(vehicleId, { status: "broken" });
-            
+
+            // Check coverage gaps after vehicle goes broken
+            this.aiEngine.checkCoverageGaps(vehicleId.toString())
+                .catch((err) => console.error("[AIEngine] checkCoverageGaps error:", err.message));
+
             const vehicle = await Vehicle.findById(vehicleId)
 
             this.fleetSocket.sendMessage(socketId, "maintain_scheduled", {status: "broken"})

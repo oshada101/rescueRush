@@ -2,11 +2,15 @@ import { useEffect, useState } from "react";
 import { useAddNewEmergency } from "../hooks/useAddNewEmergency";
 import LocationSelectionMap from "./LocationSelectionMap";
 import { useCallopContext } from "../hooks/useCallopContext";
+import VoiceTranscript from "./VoiceTranscript";
 
-export default function PatientForm({setActiveTab}) {
+export default function PatientForm({ setActiveTab }) {
     const { makeNewEmergency, error, isLoading } = useAddNewEmergency();
     const [location, setLocation] = useState(null);
-    const {dispatch} = useCallopContext()
+    const { dispatch } = useCallopContext();
+
+    // externalPosition is set by VoiceTranscript after geocoding — triggers map fly-to
+    const [externalPosition, setExternalPosition] = useState(null);
 
     const [emergency, setEmergency] = useState({
         caller: { number: "", name: "" },
@@ -16,8 +20,41 @@ export default function PatientForm({setActiveTab}) {
     });
 
     useEffect(() => {
-        console.log(location);
+        void location; // location state used by handleSubmit
     }, [location]);
+
+    // Called by VoiceTranscript "Accept All" — pre-fill form fields from extraction
+    const handleVoiceExtraction = (result) => {
+        setEmergency((prev) => {
+            const next = { ...prev };
+
+            if (result.emergencyType) {
+                next.emergencyType = result.emergencyType;
+            }
+
+            if (result.patientDetails) {
+                next.details = result.patientDetails;
+            }
+
+            // If patientCount extracted and no patients yet, seed patient list
+            if (result.patientCount && prev.patients.length === 0) {
+                const count = Math.min(result.patientCount, 10); // guard against wild numbers
+                next.patients = Array.from({ length: count }, () => ({
+                    name: "",
+                    age: "",
+                    emergencyType: result.emergencyType || "",
+                    details: result.patientDetails || "",
+                }));
+            }
+
+            return next;
+        });
+
+        // Drop pin on map if geocoding succeeded
+        if (result.location?.lat != null && result.location?.lng != null) {
+            setExternalPosition({ lat: result.location.lat, lng: result.location.lng });
+        }
+    };
 
     const addPatient = () => {
         setEmergency((prev) => ({
@@ -56,7 +93,7 @@ export default function PatientForm({setActiveTab}) {
 
     const validateForm = () => {
         const errors = [];
-    
+
         if (!emergency.caller.name.trim()) {
             errors.push("Caller name is required.");
         }
@@ -69,20 +106,19 @@ export default function PatientForm({setActiveTab}) {
         if (emergency.patients.length === 0) {
             errors.push("At least one patient is required.");
         }
-    
+
         emergency.patients.forEach((patient, index) => {
             if (!patient.emergencyType) {
                 errors.push(`Patient ${index + 1}: Emergency type is required.`);
             }
         });
-    
+
         if (!location) {
             errors.push("Location is required.");
         }
-    
+
         return errors;
     };
-    
 
     const handleSubmit = async () => {
         const errors = validateForm();
@@ -91,24 +127,51 @@ export default function PatientForm({setActiveTab}) {
             alert("Form has errors:\n" + errors.join("\n"));
             return;
         }
-    
+
         const emergencyWithLocation = { ...emergency, location };
         const res = await makeNewEmergency(emergencyWithLocation);
-        dispatch({type: "SET_CURRENT_EMERGENCY", payload: res})
-        setActiveTab("ongoing_emergency")
+        dispatch({ type: "SET_CURRENT_EMERGENCY", payload: res });
+        setActiveTab("ongoing_emergency");
     };
+
+    const EMERGENCY_TYPES = [
+        "Heart Attack",
+        "Stroke",
+        "Severe Allergic Reaction (Anaphylaxis)",
+        "Choking",
+        "Unconsciousness",
+        "Severe Bleeding",
+        "Respiratory Distress",
+        "Trauma",
+        "Heat Stroke",
+        "Seizures",
+    ];
 
     return (
         <div className="w-full h-full flex">
             <div className="grow">
-                <LocationSelectionMap setLocation={setLocation} />
+                <LocationSelectionMap
+                    setLocation={setLocation}
+                    externalPosition={externalPosition}
+                />
             </div>
             <div className="w-2/5 h-full p-5 flex flex-col">
-                <div className="w-full flex flex-col items-center mt-5 mr-3 overflow-y-auto ">
+                <div className="w-full flex flex-col items-center mt-5 mr-3 overflow-y-auto">
                     <h1 className="text-2xl font-semibold text-gray-800">
                         Emergency Details
                     </h1>
-                    <div className="w-full bg-white shadow-lg rounded-2xl p-6 flex flex-col gap-4 mt-5 border border-gray-200">
+
+                    {/* Voice transcription panel */}
+                    <div className="w-full mt-4">
+                        <VoiceTranscript
+                            onExtraction={handleVoiceExtraction}
+                            onTranscriptUpdate={(text) => {
+                                // Optional: surface transcript text to parent if needed
+                            }}
+                        />
+                    </div>
+
+                    <div className="w-full bg-white shadow-lg rounded-2xl p-6 flex flex-col gap-4 mt-3 border border-gray-200">
                         <label className="text-gray-600 font-medium">
                             Caller Name
                         </label>
@@ -146,18 +209,7 @@ export default function PatientForm({setActiveTab}) {
                             <option value="" disabled>
                                 Select an emergency type
                             </option>
-                            {[
-                                "Heart Attack",
-                                "Stroke",
-                                "Severe Allergic Reaction (Anaphylaxis)",
-                                "Choking",
-                                "Unconsciousness",
-                                "Severe Bleeding",
-                                "Respiratory Distress",
-                                "Trauma",
-                                "Heat Stroke",
-                                "Seizures",
-                            ].map((type) => (
+                            {EMERGENCY_TYPES.map((type) => (
                                 <option key={type} value={type}>
                                     {type}
                                 </option>
@@ -199,18 +251,7 @@ export default function PatientForm({setActiveTab}) {
                                 <option value="" disabled>
                                     Select an emergency type
                                 </option>
-                                {[
-                                    "Heart Attack",
-                                    "Stroke",
-                                    "Severe Allergic Reaction (Anaphylaxis)",
-                                    "Choking",
-                                    "Unconsciousness",
-                                    "Severe Bleeding",
-                                    "Respiratory Distress",
-                                    "Trauma",
-                                    "Heat Stroke",
-                                    "Seizures",
-                                ].map((type) => (
+                                {EMERGENCY_TYPES.map((type) => (
                                     <option key={type} value={type}>
                                         {type}
                                     </option>
@@ -235,7 +276,7 @@ export default function PatientForm({setActiveTab}) {
                         </div>
                     ))}
                     {error && (
-                        <div className="text-primary">Error: {error} </div>
+                        <div className="text-primary">Error: {error}</div>
                     )}
                     <button
                         className="mt-5 bg-blue-600 hover:bg-blue-700 text-white font-medium p-3 rounded-lg"

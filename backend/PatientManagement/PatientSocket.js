@@ -4,11 +4,12 @@ let connectedClients = {}
 let patientData ={}
 
 export const patientSocket = (io) => {
+    const ns = io.of('/patient');
 
     console.log("inside backend socket function");
-    io.use((socket, next) => {
+    ns.use((socket, next) => {
         console.log("inside socket auth");
-        const token = socket.handshake.auth?.token || socket.handshake.headers.token  // Get token from client
+        const token = socket.handshake.auth?.token || socket.handshake.headers.token
         console.log("inside socket auth",token);
         if (!token) {
             return next(new Error("Authentication error: Token required"));
@@ -17,9 +18,9 @@ export const patientSocket = (io) => {
         try {
             console.log("token try",token);
             console.log(process.env.SECRET)
-            const jwtpayload = jwt.verify(token,process.env.SECRET); // Verify JWT and return the payload of the token
+            const jwtpayload = jwt.verify(token,process.env.SECRET);
             console.log("token try 2 ",jwtpayload);
-            socket.userId = jwtpayload._id; // Attach userId to socket
+            socket.userId = jwtpayload._id;
             console.log("token verified");
             console.log(socket.userId);
             console.log("finished socket auth");
@@ -28,40 +29,35 @@ export const patientSocket = (io) => {
             return next(new Error("Authentication error: Invalid token"));
         }
 
-        
+
     });
-    
-    //connection
-    io.on('connection', (socket) => {
+
+    ns.on('connection', (socket) => {
         console.log('A user connected:', socket.id);
-        connectedClients[socket.userId] = socket.id; //key -> paramedic ID
-        
+        connectedClients[socket.userId] = socket.id;
+
         console.log("saved user");
 
-        //listening for patient data requests
         socket.on('ClientToSocket', (data) => {
-            
+
             if(data && data.name === 'patientform')
             {
                 console.log('data received');
-                io.to(socket.id).emit('SocketToClient', patientData[socket.userId]);
+                ns.to(socket.id).emit('SocketToClient', patientData[socket.userId]);
                 console.log('data sent');
             }
         })
 
-        //hospital staff and paramedic connections
-        
-    
         socket.on('disconnect', () => {
           console.log('User disconnected:', socket.id);
           delete connectedClients[socket.userId]
         });
-    
+
       });
 }
 
 export const SetPatientsDetails = (PId, object) => {
-    
+
     patientData[PId] = object
     console.log("setID", PId, object)
 }

@@ -43,7 +43,7 @@ export const AuthContextProvider = ({ children }) => {
             return; // check if user is a driver
 
         // make a new socket to the server
-        const newSocket = io("ws://localhost:4444", {
+        const newSocket = io("ws://localhost:4000/call", {
             auth: {
                 token: state.user.token,
             },

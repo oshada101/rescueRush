@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import Peer from "peerjs";
 
+const PEER_CONFIG = { host: 'localhost', port: 9000, path: '/peerjs' };
+
 const VoiceCall = ({ socket, type, receiverId, isOpen, handleCloseOpen }) => {
     const [peerId, setPeerId] = useState("");
     const [remotePeerId, setRemotePeerId] = useState("");
     const [isConnected, setIsConnected] = useState(null);
+    const [isVideoEnabled, setIsVideoEnabled] = useState(true);
+    const [isAudioEnabled, setIsAudioEnabled] = useState(true);
     const peerInstance = useRef(null);
     const localStream = useRef(null);
-    const remoteAudioRef = useRef(null);
+    const remoteVideoRef = useRef(null);
+    const localVideoRef = useRef(null);
 
     useEffect(() => {
-        const peer = new Peer();
+        const peer = new Peer(undefined, PEER_CONFIG);
         peerInstance.current = peer;
 
         peer.on("open", (id) => {
@@ -53,17 +58,13 @@ const VoiceCall = ({ socket, type, receiverId, isOpen, handleCloseOpen }) => {
     const setupReceiveHandler = (peer) => {
         peer.on("call", (call) => {
             navigator.mediaDevices
-                .getUserMedia({ audio: true })
+                .getUserMedia({ audio: true, video: true })
                 .then((stream) => {
                     localStream.current = stream;
+                    if (localVideoRef.current) localVideoRef.current.srcObject = stream;
                     call.answer(stream);
                     call.on("stream", (remoteStream) => {
-                        if (remoteAudioRef.current) {
-                            remoteAudioRef.current.srcObject = remoteStream;
-                            remoteAudioRef.current.play().catch((err) => {
-                                console.error("Audio playback error:", err);
-                            });
-                        }
+                        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
                         setIsConnected(true);
                         setRemotePeerId(call.peer);
                     });
@@ -87,18 +88,14 @@ const VoiceCall = ({ socket, type, receiverId, isOpen, handleCloseOpen }) => {
             return;
         }
         navigator.mediaDevices
-            .getUserMedia({ audio: true })
+            .getUserMedia({ audio: true, video: true })
             .then((stream) => {
                 localStream.current = stream;
+                if (localVideoRef.current) localVideoRef.current.srcObject = stream;
                 const call = peerInstance.current.call(remoteId, stream);
                 if (call) {
                     call.on("stream", (remoteStream) => {
-                        if (remoteAudioRef.current) {
-                            remoteAudioRef.current.srcObject = remoteStream;
-                            remoteAudioRef.current.play().catch((err) => {
-                                console.error("Audio playback error:", err);
-                            });
-                        }
+                        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
                         setIsConnected(true);
                     });
                     call.on("error", (err) => {
@@ -156,9 +153,8 @@ const VoiceCall = ({ socket, type, receiverId, isOpen, handleCloseOpen }) => {
         }
         setIsConnected(false);
         setRemotePeerId("");
-        if (remoteAudioRef.current) {
-            remoteAudioRef.current.srcObject = null;
-        }
+        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+        if (localVideoRef.current) localVideoRef.current.srcObject = null;
         if (peerInstance.current) {
             peerInstance.current.destroy();
             peerInstance.current = null;
@@ -173,49 +169,68 @@ const VoiceCall = ({ socket, type, receiverId, isOpen, handleCloseOpen }) => {
         }
     };
 
+    const toggleVideo = () => {
+        if (!localStream.current) return;
+        localStream.current.getVideoTracks().forEach((t) => { t.enabled = !t.enabled; });
+        setIsVideoEnabled((prev) => !prev);
+    };
+
+    const toggleAudio = () => {
+        if (!localStream.current) return;
+        localStream.current.getAudioTracks().forEach((t) => { t.enabled = !t.enabled; });
+        setIsAudioEnabled((prev) => !prev);
+    };
+
     return (
         <div className="absolute h-full w-full z-30 flex items-center justify-center">
             <div
                 className="absolute h-full w-full bg-black opacity-20 z-0"
                 onClick={handleCloseOpen}
-            ></div>
-            <div className={`bg-white p-6 rounded-lg shadow-lg w-96 z-30`}>
-                <h1 className="text-2xl font-bold mb-4 text-center">
-                    Voice Call
-                </h1>
-                <div className="mb-4">
-                    <p className="text-sm text-gray-600">
-                        Your ID: {peerId || "Not generated"}
-                    </p>
-                    <p className="text-sm text-gray-600">
-                        Connected to: {remotePeerId || "Not connected"}
-                    </p>
+            />
+            <div className="relative bg-gray-900 rounded-xl shadow-2xl w-96 z-30 overflow-hidden">
+                <div className="relative bg-black" style={{ aspectRatio: "16/9" }}>
+                    <video ref={remoteVideoRef} autoPlay className="w-full h-full object-cover" />
+                    <div className="absolute bottom-2 right-2 w-24 h-18 rounded overflow-hidden border border-gray-700 bg-black">
+                        <video ref={localVideoRef} autoPlay muted className="w-full h-full object-cover" />
+                    </div>
                 </div>
-                <div className="flex justify-between">
-                    <button
-                        onClick={startCall}
-                        className={`px-4 py-2 rounded text-white ${
-                            isConnected
-                                ? "bg-gray-400"
-                                : "bg-blue-500 hover:bg-blue-600"
-                        }`}
-                        disabled={isConnected || !socket}
-                    >
-                        Call
-                    </button>
-                    <button
-                        onClick={endCall}
-                        className={`px-4 py-2 rounded text-white ${
-                            isConnected
-                                ? "bg-red-500 hover:bg-red-600"
-                                : "bg-gray-400"
-                        }`}
-                        disabled={!isConnected}
-                    >
-                        End
-                    </button>
+                <div className="p-4">
+                    <p className="text-xs text-gray-500 mb-3 text-center">
+                        {isConnected ? "Connected" : remotePeerId ? "Connecting…" : "Ready"}
+                    </p>
+                    <div className="flex items-center justify-center gap-3">
+                        <button
+                            onClick={toggleAudio}
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-sm"
+                            style={{ backgroundColor: isAudioEnabled ? "#374151" : "#DC2626", color: "#fff" }}
+                        >
+                            {isAudioEnabled ? "🎤" : "🔇"}
+                        </button>
+                        <button
+                            onClick={toggleVideo}
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-sm"
+                            style={{ backgroundColor: isVideoEnabled ? "#374151" : "#D97706", color: "#fff" }}
+                        >
+                            {isVideoEnabled ? "📹" : "🚫"}
+                        </button>
+                        <button
+                            onClick={startCall}
+                            className="px-4 py-2 rounded-lg text-sm text-white"
+                            style={{ backgroundColor: isConnected ? "#6B7280" : "#2563EB" }}
+                            disabled={isConnected || !socket}
+                        >
+                            Call
+                        </button>
+                        <button
+                            onClick={endCall}
+                            className="px-4 py-2 rounded-lg text-sm text-white"
+                            style={{ backgroundColor: isConnected ? "#DC2626" : "#6B7280" }}
+                            disabled={!isConnected}
+                        >
+                            End
+                        </button>
+                    </div>
                 </div>
-                <audio ref={remoteAudioRef} className="hidden" />
             </div>
         </div>
     );

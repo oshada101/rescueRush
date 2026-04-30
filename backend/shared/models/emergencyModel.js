@@ -53,9 +53,22 @@ const emergencySchema = new Schema ({
         required: true,
     }, 
     details: {
-        type: String, 
+        type: String,
         default: null
-    }
+    },
+    status: {
+        type: String,
+        enum: ["pending", "dispatching", "assigned", "active", "done", "cancelled"],
+        default: "pending"
+    },
+    assignedVehicles: [{ type: Schema.Types.ObjectId, ref: "Vehicle" }],
+    timeline: [{
+        event:     { type: String, required: true },
+        actor:     { type: Schema.Types.ObjectId, ref: "User", default: null },
+        actorRole: { type: String, default: null },
+        note:      { type: String, default: null },
+        timestamp: { type: Date, default: Date.now }
+    }]
 }, {timestamps: true})
 
 emergencySchema.index({ location: "2dsphere" });
@@ -97,9 +110,21 @@ emergencySchema.statics.createNew = async function(caller, emergencyType, callOp
     };
 
 
-    // if vehicle doesn't exist create new vehicle 
+    // if vehicle doesn't exist create new vehicle
     const emergency = await this.create({ location: geoLocation,  caller, patients, callOp, emergencyType, details})
     return emergency
+}
+
+emergencySchema.statics.findNearbyRecent = async function(location, maxDistanceMeters, sinceDate) {
+    return this.find({
+        location: {
+            $near: {
+                $geometry: location,
+                $maxDistance: maxDistanceMeters
+            }
+        },
+        createdAt: { $gte: sinceDate }
+    }).select('_id')
 }
 
 

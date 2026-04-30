@@ -40,6 +40,22 @@ const vehicleSchema = new Schema({
         ref: "User",
         default: null
     },
+    lastSeen: {
+        type: Date,
+        default: null
+    },
+    depot: {
+        type: Schema.Types.ObjectId,
+        ref: "Depot",
+        default: null
+    },
+    inventory: [{
+        itemName:    { type: String, required: true },
+        quantity:    { type: Number, required: true, default: 0 },
+        minRequired: { type: Number, default: 1 },
+        unit:        { type: String, default: "unit" },
+        lastUpdated: { type: Date, default: Date.now }
+    }],
 });
 
 // Ensure geospatial indexing

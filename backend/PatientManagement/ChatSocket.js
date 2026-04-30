@@ -1,12 +1,33 @@
- import jwt from 'jsonwebtoken';
+import jwt from 'jsonwebtoken';
 
 let ConnectedClients = {}
+
+// Module-level io reference — set when ChatSocket is constructed
+let _chatIo = null;
+
+// Export connected users map so other modules (e.g. FleetManager) can look up socket IDs
+export const chatConnectedUsers = ConnectedClients;
+
+// Send an event to a specific user by their userId.
+// Returns true if the user was connected and message was sent, false otherwise.
+// Logs silently if user not found — callers should not throw.
+export function sendToUser(userId, event, payload) {
+    if (!_chatIo) {
+        console.warn('[ChatSocket] sendToUser called before ChatSocket is initialised');
+        return false;
+    }
+    const socketId = ConnectedClients[userId?.toString()];
+    if (!socketId) return false;
+    _chatIo.to(socketId).emit(event, payload);
+    return true;
+}
 
 class ChatSocket
 {
     constructor(io)
     {
-        this.io = io
+        this.io = io.of('/chat');
+        _chatIo = this.io;  // expose namespace for module-level sendToUser helper
         this.setupMiddleware();
         this.SocketFunctions();
     }

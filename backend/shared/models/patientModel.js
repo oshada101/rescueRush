@@ -143,4 +143,20 @@ patientSchema.statics.updateStatus = async function (patientId, status) {
     return updatedPatient
 }
 
+patientSchema.statics.addVitalsHistory = async function(patientId, vitals, recordedBy) {
+    try {
+        const { default: VitalsHistory } = await import("../vitalsHistoryModel.js")
+        return await VitalsHistory.create({
+            patient: patientId,
+            bloodPressure: vitals.bloodPressure ?? null,
+            pulse: vitals.pulse ?? null,
+            temperature: vitals.temperature ?? null,
+            recordedBy: recordedBy ?? null
+        })
+    } catch (err) {
+        // vitalsHistoryModel not yet available (task-02d)
+        throw err
+    }
+}
+
 export default mongoose.model("Patient", patientSchema)

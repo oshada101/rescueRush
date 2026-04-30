@@ -17,7 +17,7 @@ const useVoiceCall = () => {
     useEffect(() => {
         if (!peerInstance.current) {
             //initiate the peer
-            const peer = new Peer();
+            const peer = new Peer(undefined, { host: 'localhost', port: 9000, path: '/peerjs' });
             peerInstance.current = peer;
 
             peer.on("open", (id) => {

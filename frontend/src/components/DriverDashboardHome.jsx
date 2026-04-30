@@ -1,124 +1,234 @@
 import { useAuthContext } from "../hooks/useAuthContext";
 import { useVehicleContext } from "../hooks/useVehicleContext";
 import MapWithMarker from "./MapWithMarker";
-import ProfileImage from "./ProfileImage";
 import UserImage from "./UserImage";
+import ProfileImage from "./ProfileImage";
+
+const C = {
+  bg: "#0A0E1A",
+  card: "#111827",
+  border: "#1F2937",
+  primary: "#F9FAFB",
+  secondary: "#9CA3AF",
+  muted: "#4B5563",
+  blue: "#3B82F6",
+  green: "#00C853",
+  orange: "#FF8C00",
+};
+
+function InfoRow({ label, value, accent }) {
+  return (
+    <div style={{
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      padding: "8px 0",
+      borderBottom: `1px solid ${C.border}`,
+    }}>
+      <span style={{ fontSize: 11, letterSpacing: "0.12em", color: C.muted, textTransform: "uppercase" }}>
+        {label}
+      </span>
+      <span style={{
+        fontSize: 13,
+        fontWeight: 600,
+        color: accent || C.primary,
+        fontFamily: "monospace",
+      }}>
+        {value || "—"}
+      </span>
+    </div>
+  );
+}
+
+function Card({ title, children, style }) {
+  return (
+    <div style={{
+      background: C.card,
+      borderRadius: 12,
+      border: `1px solid ${C.border}`,
+      padding: "14px 16px",
+      ...style,
+    }}>
+      <div style={{
+        fontSize: 10,
+        letterSpacing: "0.18em",
+        color: C.muted,
+        textTransform: "uppercase",
+        marginBottom: 10,
+        fontFamily: "monospace",
+      }}>
+        {title}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 const DriverDashboardHome = () => {
-    const { user } = useAuthContext();
-    const { vin, paramedic, location, isConnected } = useVehicleContext();
+  const { user } = useAuthContext();
+  const { vin, paramedic, location, isConnected, currentEmergency, patient, hospital } = useVehicleContext();
 
-    return (
-        <div className="flex w-full h-full">
-            {/* left */}
-            <div className="flex-1 flex flex-col h-full">
-                {/* top row */}
-                <div className="flex w-full h-fit gap-20 justify-between p-3">
-                    {/* vehicle info */}
-                    <div className="bg-white grow rounded-2xl p-5 shadow-2xl">
-                        <span className="text-2xl block mb-5">
-                            Vehicle Info
-                        </span>
-                        <div className="flex w-ful justify-between pr-5">
-                            <span>VIN</span>
-                            <span className="font-light">{vin}</span>
-                        </div>
-                        <div className="flex w-ful justify-between pr-5">
-                            <span>Status</span>
-                            <span className="font-light">
-                                {isConnected ? "ACTIVE" : "NOT ACTIVE"}
-                            </span>
-                        </div>
-                    </div>
-                    {/* connection status */}
-                    {isConnected ? (
-                        <div className="w-fit bg-secondary-green rounded-2xl p-2 flex justify-center items-center h-10">
-                            CONNECTED
-                        </div>
-                    ) : (
-                        <div className="w-fit bg-primary-500 rounded-2xl p-2 flex justify-center items-center h-10">
-                            NOT CONNECTED
-                        </div>
-                    )}
-                </div>
-                {/* driver info */}
-                <div className="flex w-full h-fit gap-20 justify-between p-3">
-                    <div className="bg-white grow rounded-2xl p-5 shadow-2xl">
-                        <span className="text-2xl block mb-5">Driver</span>
-                        <div className="flex items-center justify-between gap-10">
-                            {/* driver image */}
-                            <div className="h-full aspect-square w-20 rounded">
-                                <UserImage
-                                    user_img={user.profileImage}
-                                    rounded="true"
-                                />
-                            </div>
-                            {/* driver name, contact */}
-                            <div className="grow h-full">
-                                <div className="flex w-ful h-full items-center justify-between pr-5">
-                                    <span>Name</span>
-                                    <span className="font-light">
-                                        {user.firstName} {user.lastName}
-                                    </span>
-                                </div>
-                                <div className="flex w-ful justify-between pr-5">
-                                    <span>Contact</span>
-                                    <span className="font-light">
-                                        {user.email}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                {/* paramedic info */}
-                {/* todo: show paramedic details when logged in */}
-                <div className="flex w-full h-fit gap-20 justify-between p-3">
-                    <div className="bg-white grow rounded-2xl p-5 shadow-2xl">
-                        <span className="text-2xl block mb-5">
-                            Paramedic Info
-                        </span>
+  return (
+    <div style={{
+      height: "100%",
+      display: "flex",
+      flexDirection: "column",
+      background: C.bg,
+      fontFamily: "'DM Mono', 'Courier New', monospace",
+      overflow: "hidden",
+    }}>
+      {/* Map — 50% viewport height */}
+      <div style={{ height: "50vh", flexShrink: 0, position: "relative" }}>
+        <MapWithMarker location={location} isVehicle="true" />
+        {/* Location overlay */}
+        {location && (
+          <div style={{
+            position: "absolute",
+            bottom: 12,
+            left: 12,
+            background: "rgba(10,14,26,0.85)",
+            border: `1px solid ${C.border}`,
+            borderRadius: 8,
+            padding: "6px 10px",
+            fontSize: 11,
+            fontFamily: "monospace",
+            color: C.secondary,
+            backdropFilter: "blur(4px)",
+            zIndex: 400,
+          }}>
+            {location.lat?.toFixed(5)}, {location.lng?.toFixed(5)}
+          </div>
+        )}
+      </div>
 
-                        <div className="flex flex-col gap-6">
-                            {paramedic ? (
-                                <div className="flex items-center justify-between gap-10">
-                                    {/* driver image */}
-                                    <div className="h-full aspect-square w-20 rounded">
-                                        <ProfileImage
-                                            user_img={paramedic.profileImage}
-                                            rounded={true}
-                                        />
-                                    </div>
-                                    {/* driver name, contact */}
-                                    <div className="grow h-full">
-                                        <div className="flex w-ful h-full items-center justify-between pr-5">
-                                            <span>Name</span>
-                                            <span className="font-light">
-                                                {paramedic.firstName}{" "}
-                                                {paramedic.lastName}
-                                            </span>
-                                        </div>
-                                        <div className="flex w-ful justify-between pr-5">
-                                            <span>Contact</span>
-                                            <span className="font-light">
-                                                {paramedic.email}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-                            ) : (
-                                <div>No paramedic logged in </div>
-                            )}
-                        </div>
-                    </div>
+      {/* Info cards — scrollable */}
+      <div style={{
+        flex: 1,
+        overflowY: "auto",
+        padding: "12px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+      }}>
+        {/* Current emergency banner */}
+        {currentEmergency && (
+          <div style={{
+            background: "rgba(255,140,0,0.1)",
+            border: `1px solid ${C.orange}`,
+            borderRadius: 12,
+            padding: "12px 16px",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+          }}>
+            <span style={{ fontSize: 20 }}>🚨</span>
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: C.orange, letterSpacing: "0.1em" }}>
+                ON EMERGENCY
+              </div>
+              <div style={{ fontSize: 13, color: C.primary, marginTop: 2 }}>
+                {currentEmergency.emergencyType || currentEmergency.type || "Active emergency"}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Hospital en-route */}
+        {hospital && (
+          <div style={{
+            background: "rgba(59,130,246,0.08)",
+            border: `1px solid ${C.blue}`,
+            borderRadius: 12,
+            padding: "12px 16px",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+          }}>
+            <span style={{ fontSize: 20 }}>🏥</span>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: C.blue, letterSpacing: "0.1em" }}>
+                EN ROUTE TO HOSPITAL
+              </div>
+              <div style={{ fontSize: 13, color: C.primary, marginTop: 2 }}>
+                {hospital.name} — {hospital.city}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Vehicle + Driver row */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <Card title="Vehicle">
+            <InfoRow label="VIN" value={vin?.toUpperCase()} />
+            <InfoRow
+              label="Socket"
+              value={isConnected ? "LIVE" : "OFFLINE"}
+              accent={isConnected ? C.green : C.muted}
+            />
+          </Card>
+
+          <Card title="Driver">
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+              <div style={{ width: 36, height: 36, borderRadius: "50%", overflow: "hidden", flexShrink: 0, border: `1px solid ${C.border}` }}>
+                <UserImage user_img={user.profileImage} rounded="true" />
+              </div>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: C.primary }}>
+                  {user.firstName} {user.lastName}
                 </div>
+                <div style={{ fontSize: 10, color: C.muted, marginTop: 1 }}>
+                  {user.email}
+                </div>
+              </div>
             </div>
-            {/* right */}
-            <div className="flex-3 bg-white h-full rounded-2xl z-0">
-                {<MapWithMarker location={location} isVehicle="true" />}
-            </div>
+          </Card>
         </div>
-    );
+
+        {/* Paramedic */}
+        <Card title="Paramedic">
+          {paramedic ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ width: 40, height: 40, borderRadius: "50%", overflow: "hidden", flexShrink: 0, border: `1px solid ${C.border}` }}>
+                <ProfileImage user_img={paramedic.profileImage} rounded={true} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: C.primary }}>
+                  {paramedic.firstName} {paramedic.lastName}
+                </div>
+                <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
+                  {paramedic.email}
+                </div>
+              </div>
+              <span style={{
+                fontSize: 10,
+                fontWeight: 700,
+                color: C.green,
+                background: C.green + "18",
+                padding: "3px 8px",
+                borderRadius: 20,
+                letterSpacing: "0.1em",
+              }}>
+                ONLINE
+              </span>
+            </div>
+          ) : (
+            <div style={{ fontSize: 12, color: C.muted, textAlign: "center", padding: "8px 0" }}>
+              No paramedic connected
+            </div>
+          )}
+        </Card>
+
+        {/* Patient (if active) */}
+        {patient && (
+          <Card title="Patient">
+            <InfoRow label="Name" value={patient.name} />
+            <InfoRow label="Status" value={patient.status?.toUpperCase()} accent={C.orange} />
+            {patient.emergencyType && <InfoRow label="Emergency" value={patient.emergencyType} />}
+          </Card>
+        )}
+      </div>
+    </div>
+  );
 };
 
 export default DriverDashboardHome;

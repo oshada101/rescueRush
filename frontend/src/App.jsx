@@ -20,6 +20,9 @@ import CallOperator from "./pages/CallOperator";
 import Careers from "./pages/Careers";
 import AdminLayout from "./pages/AdminLayout";
 import { CallopContextProvider } from "./context/CallopContext";
+import CommandLayout from "./pages/CommandLayout";
+import ManagerLayout from "./pages/ManagerLayout";
+import MaintainerLayout from "./pages/MaintainerLayout";
 
 function App() {
     return (
@@ -66,6 +69,9 @@ function App() {
                         }
                     />
 
+                    <Route path="/command/*" element={<CommandLayout />} />
+                    <Route path="/manager/*" element={<ManagerLayout />} />
+                    <Route path="/maintainer/*" element={<MaintainerLayout />} />
                     <Route path="/resources/*" element={<Resources />} />
                     <Route path="/test" element={<Test />} />
                     <Route path="*" element={<NotFound />} />

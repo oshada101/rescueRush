@@ -1,5 +1,7 @@
 import patientModel from "../../shared/models/patientModel.js";
+import VitalsHistory from "../../shared/models/vitalsHistoryModel.js";
 import { SetPatientsDetails } from "../PatientSocket.js";
+import { computeTriageScore } from "../../TriageAPI/startProtocol.js";
 
 let Eid = null;
 
@@ -13,28 +15,47 @@ const addOtherDetails = async (req, res) => {
 
 //updating parameters
 const updateDetails = async (req, res) => {
-    const { id, pulse, bloodPressure, temperature } = req.body;
+    const { id, pulse, bloodPressure, temperature, recordedBy } = req.body;
 
     if (isNaN(temperature) || isNaN(pulse)) {
-        throw Error("Parameters must be numeric");
+        return res.status(400).json({ error: "Parameters must be numeric" });
     }
 
     try {
         const updatePatient = await patientModel.findByIdAndUpdate(
             id,
-            {
-                $set: {
-                    bloodPressure: bloodPressure,
-                    pulse: pulse,
-                    temperature: temperature,
-                },
-            },
+            { $set: { bloodPressure, pulse, temperature } },
             { new: true }
         );
 
-        res.json(updatePatient);
+        if (!updatePatient) {
+            return res.status(404).json({ error: "Patient not found" });
+        }
+
+        await VitalsHistory.create({
+            patient: id,
+            bloodPressure: bloodPressure ?? null,
+            pulse: pulse ?? null,
+            temperature: temperature ?? null,
+            recordedBy: recordedBy ?? null,
+        });
+
+        let triage = null;
+        try {
+            triage = computeTriageScore({
+                breathingRate: 18,
+                pulse: Number(pulse),
+                consciousness: "alert",
+                emergencyType: updatePatient.emergencyType,
+            });
+        } catch (triageErr) {
+            console.error("Triage compute failed:", triageErr.message);
+        }
+
+        res.json({ patient: updatePatient, triage });
     } catch (error) {
         console.error(error);
+        res.status(500).json({ error: error.message });
     }
 };
 
@@ -86,4 +107,18 @@ const updatePatientHospital = async (req, res) => {
     }
 };
 
-export { addOtherDetails, updateDetails, updatePatientHospital, Eid };
+const getVitalsHistory = async (req, res) => {
+    const { id } = req.params;
+    const limit = parseInt(req.query.limit) || 20;
+    try {
+        const history = await VitalsHistory.find({ patient: id })
+            .sort({ recordedAt: -1 })
+            .limit(limit)
+            .lean();
+        res.json(history);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+};
+
+export { addOtherDetails, updateDetails, updatePatientHospital, getVitalsHistory, Eid };

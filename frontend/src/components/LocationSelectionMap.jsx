@@ -6,10 +6,10 @@ import {
     useMap,
     useMapEvents,
   } from 'react-leaflet';
-  import { useState, useRef } from 'react';
+  import { useState, useRef, useEffect } from 'react';
   import 'leaflet/dist/leaflet.css';
   import L from 'leaflet';
-  
+
   // Fix default marker icon issue in Leaflet (common in Vite, React)
   delete L.Icon.Default.prototype._getIconUrl;
   L.Icon.Default.mergeOptions({
@@ -17,7 +17,32 @@ import {
     iconUrl: 'https://unpkg.com/leaflet@1.9.3/dist/images/marker-icon.png',
     shadowUrl: 'https://unpkg.com/leaflet@1.9.3/dist/images/marker-shadow.png',
   });
-  
+
+  /**
+   * FlyToPosition — watches externalPosition changes and pans the map.
+   * Only active when externalPosition has valid lat/lng.
+   */
+  const FlyToPosition = ({ externalPosition, setPosition, setLocation }) => {
+    const map = useMap();
+
+    useEffect(() => {
+      if (
+        externalPosition &&
+        typeof externalPosition.lat === 'number' &&
+        typeof externalPosition.lng === 'number'
+      ) {
+        const coords = { lat: externalPosition.lat, lng: externalPosition.lng };
+        map.flyTo(coords, 14);
+        setPosition(coords);
+        setLocation(coords);
+      }
+    // Only re-run when externalPosition reference changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [externalPosition]);
+
+    return null;
+  };
+
   const LocationMarker = ({ position, setPosition, setLocation }) => {
     useMapEvents({
       click(e) {
@@ -25,7 +50,7 @@ import {
         setLocation(e.latlng);
       },
     });
-  
+
     return position ? (
       <Marker position={position}>
         <Popup>
@@ -35,21 +60,21 @@ import {
       </Marker>
     ) : null;
   };
-  
+
   const SearchBox = ({ setPosition, setLocation }) => {
     const inputRef = useRef();
     const map = useMap();
-  
+
     const handleSearch = async () => {
       const query = inputRef.current.value;
       if (!query) return;
-  
+
       try {
         const res = await fetch(
           `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`
         );
         const data = await res.json();
-  
+
         if (data.length > 0) {
           const { lat, lon } = data[0];
           const coords = { lat: parseFloat(lat), lng: parseFloat(lon) };
@@ -64,7 +89,7 @@ import {
         alert('Error while searching');
       }
     };
-  
+
     return (
       <div className='w-3/5 p-3 bg-white z-1000 absolute top-5 left-1/2 rounded-2xl -translate-x-1/2 flex gap-2 shadow'>
         <input
@@ -82,10 +107,18 @@ import {
       </div>
     );
   };
-  
-  const LocationSelectionMap = ({ setLocation }) => {
+
+  /**
+   * LocationSelectionMap
+   *
+   * Props:
+   *   setLocation(coords)        — called when user clicks map or geocode resolves
+   *   externalPosition           — optional { lat, lng } to fly-to and pin programmatically
+   *                                (set by VoiceTranscript after geocoding)
+   */
+  const LocationSelectionMap = ({ setLocation, externalPosition }) => {
     const [position, setPosition] = useState(null);
-  
+
     return (
       <div className='h-full w-full relative'>
         <MapContainer
@@ -99,10 +132,16 @@ import {
             attribution='&copy; OpenStreetMap contributors'
           />
           <LocationMarker position={position} setPosition={setPosition} setLocation={setLocation} />
+          {externalPosition && (
+            <FlyToPosition
+              externalPosition={externalPosition}
+              setPosition={setPosition}
+              setLocation={setLocation}
+            />
+          )}
         </MapContainer>
       </div>
     );
   };
-  
+
   export default LocationSelectionMap;
-  

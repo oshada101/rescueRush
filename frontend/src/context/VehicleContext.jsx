@@ -1,4 +1,4 @@
-import { createContext, useEffect, useReducer, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { useAuthContext } from "../hooks/useAuthContext";
 
@@ -114,6 +114,8 @@ export const VehicleContextProvider = ({ children }) => {
     const { user } = useAuthContext();
     const [socket, setSocket] = useState(null);
     const [isConnected, setIsConnected] = useState(false);
+    const [isOffline, setIsOffline] = useState(!navigator.onLine);
+    const [pendingLocationCount, setPendingLocationCount] = useState(0);
     const [state, dispatch] = useReducer(vehicleReducer, {
         vin: null,
         location: null,
@@ -127,6 +129,45 @@ export const VehicleContextProvider = ({ children }) => {
 
     let tempEmergency = null;
     const locationRef = useRef();
+    const socketRef = useRef(null);
+    const isOfflineRef = useRef(!navigator.onLine);
+    const locationQueueRef = useRef([]);
+
+    const emitOrQueueLocation = useCallback((location) => {
+        if (isOfflineRef.current || !socketRef.current?.connected) {
+            locationQueueRef.current.push({ ...location, timestamp: Date.now() });
+            setPendingLocationCount(locationQueueRef.current.length);
+        } else {
+            socketRef.current.emit("location_update", location);
+        }
+    }, []);
+
+    const flushLocationQueue = useCallback(() => {
+        const queue = locationQueueRef.current;
+        if (!queue.length || !socketRef.current?.connected) return;
+        queue.forEach((loc) => socketRef.current.emit("location_update", loc));
+        locationQueueRef.current = [];
+        setPendingLocationCount(0);
+    }, []);
+
+    // offline/online detection
+    useEffect(() => {
+        const handleOffline = () => {
+            isOfflineRef.current = true;
+            setIsOffline(true);
+        };
+        const handleOnline = () => {
+            isOfflineRef.current = false;
+            setIsOffline(false);
+            flushLocationQueue();
+        };
+        window.addEventListener("offline", handleOffline);
+        window.addEventListener("online", handleOnline);
+        return () => {
+            window.removeEventListener("offline", handleOffline);
+            window.removeEventListener("online", handleOnline);
+        };
+    }, [flushLocationQueue]);
 
     // set intial state values
     useEffect(() => {
@@ -163,7 +204,7 @@ export const VehicleContextProvider = ({ children }) => {
 
         // async wrapper to update the location
         const fetchLocation = async () => {
-            await updateLocation(locationRef, dispatch);
+            await updateLocation(locationRef, dispatch, emitOrQueueLocation);
         };
 
         fetchData();
@@ -176,22 +217,25 @@ export const VehicleContextProvider = ({ children }) => {
 
         // Cleanup interval on unmount
         return () => clearInterval(locationInterval);
-    }, []);
+    }, [emitOrQueueLocation]);
 
     // make a socket connection with fleet management
     useEffect(() => {
     if (!user || (user.role !== "driver" && user.role !== "admin")|| !user?.token) return; // check if user is a driver
 
         // make a new socket to the server
-        const newSocket = io("ws://localhost:4500", {
+        const newSocket = io("ws://localhost:4000/fleet", {
             auth: {
                 token: user.token,
             },
         });
 
+        socketRef.current = newSocket;
+
         // listeners
         newSocket.on("connect", () => {
             setIsConnected(true);
+            flushLocationQueue();
         });
 
         newSocket.on("disconnect", () => {
@@ -200,6 +244,10 @@ export const VehicleContextProvider = ({ children }) => {
         newSocket.on("new_request", (emergency) => {
             dispatch({ type: "SET_NEW_EMERGENCY", payload: { emergency } });
             tempEmergency = emergency;
+            if ('speechSynthesis' in window) {
+                const msg = `New emergency assigned. ${emergency.emergencyType}. Please respond.`
+                window.speechSynthesis.speak(new SpeechSynthesisUtterance(msg))
+            }
         });
         newSocket.on("fleet_connected", (vehicle) => {
             if (vehicle && vehicle.paramedic) {
@@ -278,6 +326,9 @@ export const VehicleContextProvider = ({ children }) => {
                 type: "SET_HOSPITAL",
                 payload: { hospital },
             });
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Patient picked up. Proceed to ${hospital.name}.`))
+            }
         });
 
         newSocket.on("dropoff_confirm", () => {
@@ -296,7 +347,8 @@ export const VehicleContextProvider = ({ children }) => {
             });
         });
 
-        setSocket(newSocket); // set socket state
+        setSocket(newSocket);
+        socketRef.current = newSocket;
         console.log("socket is created: ", newSocket);
 
         // call back
@@ -307,8 +359,9 @@ export const VehicleContextProvider = ({ children }) => {
             newSocket.off("request_cancel");
             newSocket.off("reject_confirm");
             newSocket.disconnect();
+            socketRef.current = null;
         };
-    }, [user]);
+    }, [user, flushLocationQueue]);
 
     // set isConnected to fleet manager
     useEffect(() => {
@@ -326,6 +379,8 @@ export const VehicleContextProvider = ({ children }) => {
                 socket,
                 setSocket,
                 isConnected,
+                isOffline,
+                pendingLocationCount,
             }}
         >
             {children}
@@ -334,7 +389,7 @@ export const VehicleContextProvider = ({ children }) => {
 };
 
 // update the vehicle location
-const updateLocation = async (locationRef, dispatch) => {
+const updateLocation = async (locationRef, dispatch, onNewLocation) => {
     try {
         console.log("update location");
         // get the current position
@@ -359,6 +414,8 @@ const updateLocation = async (locationRef, dispatch) => {
                     type: "SET_LOCATION",
                     payload: { location: newLocation },
                 });
+                // emit or queue for offline handling
+                onNewLocation?.(newLocation);
             },
             (error) => {
                 console.log("Error getting location:", error.message);

@@ -1,5 +1,6 @@
 
 import { Router } from 'express'
+import Hospital from '../../shared/models/hospitalModel.js'
 
 const router = Router();
 import {
@@ -77,6 +78,20 @@ router.delete('/:id',deleteDetails)
 
 //Update details
 router.patch('/',upadateDetails)
+
+// Update live bed/ICU capacity (hospital staff)
+router.patch('/:id/capacity', async (req, res) => {
+    const { availableBeds, availableICU } = req.body
+    if (availableBeds == null || availableICU == null) {
+        return res.status(400).json({ error: "availableBeds and availableICU required" })
+    }
+    try {
+        const hospital = await Hospital.updateCapacity(req.params.id, { availableBeds, availableICU })
+        res.json(hospital)
+    } catch (err) {
+        res.status(err.message === 'Hospital not found' ? 404 : 500).json({ error: err.message })
+    }
+})
 
 
 //get the hospital details for user
