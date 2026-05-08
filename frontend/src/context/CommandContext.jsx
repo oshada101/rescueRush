@@ -92,14 +92,23 @@ export const CommandContextProvider = ({ children }) => {
 
         // cmd_location — update vehicle coords in place
         socket.on("cmd_location", ({ vehicleId, coords, updatedAt }) => {
-            setState((prev) => ({
-                ...prev,
-                vehicles: prev.vehicles.map((v) =>
-                    v._id === vehicleId
-                        ? { ...v, location: coords, lastSeen: updatedAt }
-                        : v
-                ),
-            }));
+            console.log("[CommandContext] cmd_location received:", vehicleId, coords);
+            setState((prev) => {
+                const matching = prev.vehicles.filter(v => String(v._id) === vehicleId);
+                if (matching.length > 0) {
+                    console.log("[CommandContext] Matched vehicle:", matching[0].vin);
+                } else {
+                    console.log("[CommandContext] No match! Vehicle IDs:", prev.vehicles.map(v => String(v._id)));
+                }
+                return {
+                    ...prev,
+                    vehicles: prev.vehicles.map((v) =>
+                        String(v._id) === vehicleId
+                            ? { ...v, location: { type: "Point", coordinates: [coords.lng, coords.lat] }, lastSeen: updatedAt }
+                            : v
+                    ),
+                };
+            });
         });
 
         // cmd_vehicle_update — update vehicle status

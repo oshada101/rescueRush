@@ -1,10 +1,59 @@
 import { useCallopContext } from "../hooks/useCallopContext";
 import CallOpOngoingEmergencyMap from "./CallOpOngoingEmergencyMap";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
-const CallOpOngoingEmergency = () => {
+function PhoneIcon({ size = 12 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.7 13.5a19.79 19.79 0 01-3.07-8.67A2 2 0 012.61 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L6.91 9.91a16 16 0 006 6l.95-.95a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z"/>
+        </svg>
+    );
+}
+
+function PhoneOffIcon({ size = 12 }) {
+    return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M10.68 13.31a16 16 0 003.41 2.6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7 2 2 0 012 1.72v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.42 19.42 0 01-3.33-2.67"/>
+            <path d="M6.5 6.5a16 16 0 00-2.56 3 19.79 19.79 0 00-3.07 8.67A2 2 0 002.59 20H5.5"/>
+            <line x1="1" y1="1" x2="23" y2="23"/>
+        </svg>
+    );
+}
+
+const CALL_STYLES = `
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500;600&display=swap');
+@keyframes cop-ring  { 0%,100%{opacity:0.7;transform:scale(0.9)} 50%{opacity:0;transform:scale(1.6)} }
+@keyframes cop-pulse { 0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,0.6)} 50%{box-shadow:0 0 0 6px rgba(16,185,129,0)} }
+@keyframes cop-amber-glow { 0%,100%{box-shadow:0 0 0 0 rgba(245,158,11,0.5),0 1px 8px rgba(245,158,11,0.2)} 50%{box-shadow:0 0 0 3px rgba(245,158,11,0),0 1px 14px rgba(245,158,11,0.4)} }
+@keyframes cop-green-glow { 0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,0.5),0 1px 8px rgba(16,185,129,0.2)} 50%{box-shadow:0 0 0 3px rgba(16,185,129,0),0 1px 14px rgba(16,185,129,0.4)} }
+@keyframes cop-red-glow   { 0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0.5),0 1px 8px rgba(239,68,68,0.2)} 50%{box-shadow:0 0 0 3px rgba(239,68,68,0),0 1px 14px rgba(239,68,68,0.4)} }
+@keyframes cop-dot { 0%,80%,100%{opacity:0.2;transform:scale(0.65)} 40%{opacity:1;transform:scale(1)} }
+.cop-btn:hover { filter: brightness(1.15); }
+.cop-btn:active { transform: scale(0.95); }
+`;
+
+const CallOpOngoingEmergency = ({ voiceCall }) => {
     const { currentEmergency } = useCallopContext();
     const [expanded, setExpanded] = useState({});
+    const [callingDriverId, setCallingDriverId] = useState(null);
+    const [callDuration, setCallDuration] = useState(0);
+
+    useEffect(() => {
+        if (!voiceCall?.isCalling) setCallingDriverId(null);
+    }, [voiceCall?.isCalling]);
+
+    useEffect(() => {
+        if (!voiceCall?.isConnected) { setCallDuration(0); return; }
+        const t = setInterval(() => setCallDuration(d => d + 1), 1000);
+        return () => clearInterval(t);
+    }, [voiceCall?.isConnected]);
+
+    const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+    const handleCallDriver = (driverId) => {
+        setCallingDriverId(driverId);
+        voiceCall.callRequest(driverId);
+    };
 
     const toggleExpand = (id) => {
         setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -26,6 +75,7 @@ const CallOpOngoingEmergency = () => {
 
     return (
         <div className="h-full w-full flex" style={{ backgroundColor: "#0A0E1A" }}>
+            <style>{CALL_STYLES}</style>
             {/* ─── Left: live map ─── */}
             <div className="flex-1 min-w-0 h-full">
                 <CallOpOngoingEmergencyMap />
@@ -166,40 +216,139 @@ const CallOpOngoingEmergency = () => {
                                                 >
                                                     Ambulance
                                                 </div>
-                                                {patient.vehicle ? (
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <div>
-                                                            <div
-                                                                className="text-xs font-mono font-medium"
-                                                                style={{ color: "#F9FAFB" }}
-                                                            >
-                                                                VIN: {patient.vehicle.vin || "—"}
+                                                {patient.vehicle ? (() => {
+                                                    const driverId = patient.vehicle.driver?._id;
+                                                    const isCallingThis = callingDriverId === driverId && voiceCall?.isCalling;
+                                                    const isConnectedThis = voiceCall?.isConnected && driverId && voiceCall?.participant?._id === driverId;
+                                                    return (
+                                                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                                            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                                                                <div>
+                                                                    <div className="text-xs font-mono font-medium" style={{ color: "#F9FAFB" }}>
+                                                                        VIN: {patient.vehicle.vin || "—"}
+                                                                    </div>
+                                                                    <div className="text-xs mt-0.5" style={{ color: "#9CA3AF" }}>
+                                                                        {patient.vehicle.driver?.firstName}{" "}{patient.vehicle.driver?.lastName}
+                                                                    </div>
+                                                                </div>
+                                                                {!isCallingThis && !isConnectedThis && driverId && (
+                                                                    <button
+                                                                        className="cop-btn"
+                                                                        onClick={() => handleCallDriver(driverId)}
+                                                                        style={{
+                                                                            display: "flex", alignItems: "center", gap: 5,
+                                                                            padding: "5px 10px",
+                                                                            background: "rgba(16,185,129,0.09)",
+                                                                            border: "1px solid rgba(16,185,129,0.28)",
+                                                                            borderRadius: 4, color: "#10B981",
+                                                                            fontSize: 10, fontWeight: 700,
+                                                                            fontFamily: "'DM Mono', monospace",
+                                                                            letterSpacing: "0.12em", cursor: "pointer",
+                                                                            flexShrink: 0,
+                                                                            animation: "cop-green-glow 2.5s ease-in-out infinite",
+                                                                        }}
+                                                                    >
+                                                                        <PhoneIcon size={11} />
+                                                                        CALL
+                                                                    </button>
+                                                                )}
                                                             </div>
-                                                            <div
-                                                                className="text-xs mt-0.5"
-                                                                style={{ color: "#9CA3AF" }}
-                                                            >
-                                                                {patient.vehicle.driver?.firstName}{" "}
-                                                                {patient.vehicle.driver?.lastName}
-                                                            </div>
+
+                                                            {isCallingThis && (
+                                                                <div style={{
+                                                                    display: "flex", alignItems: "center",
+                                                                    justifyContent: "space-between",
+                                                                    padding: "7px 10px",
+                                                                    background: "rgba(245,158,11,0.07)",
+                                                                    border: "1px solid rgba(245,158,11,0.22)",
+                                                                    borderRadius: 4,
+                                                                    animation: "cop-amber-glow 1.6s ease-in-out infinite",
+                                                                }}>
+                                                                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                                                                        <div style={{ position: "relative", width: 8, height: 8, flexShrink: 0 }}>
+                                                                            <div style={{ position: "absolute", inset: 0, borderRadius: "50%", background: "#F59E0B" }} />
+                                                                            <div style={{
+                                                                                position: "absolute", inset: -4,
+                                                                                borderRadius: "50%",
+                                                                                border: "1.5px solid #F59E0B",
+                                                                                animation: "cop-ring 1.3s ease-out infinite",
+                                                                            }} />
+                                                                        </div>
+                                                                        <span style={{ fontSize: 10, fontWeight: 700, color: "#F59E0B", fontFamily: "'DM Mono', monospace", letterSpacing: "0.16em" }}>
+                                                                            CALLING
+                                                                        </span>
+                                                                        <div style={{ display: "flex", gap: 2, alignItems: "center" }}>
+                                                                            {[0, 0.2, 0.4].map((delay, i) => (
+                                                                                <div key={i} style={{
+                                                                                    width: 4, height: 4, borderRadius: "50%", background: "#F59E0B",
+                                                                                    animation: "cop-dot 1.2s ease-in-out infinite",
+                                                                                    animationDelay: `${delay}s`,
+                                                                                }} />
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+                                                                    <button
+                                                                        className="cop-btn"
+                                                                        onClick={() => { voiceCall.cancelCall(); setCallingDriverId(null); }}
+                                                                        style={{
+                                                                            padding: "3px 8px", background: "transparent",
+                                                                            border: "1px solid rgba(245,158,11,0.25)",
+                                                                            borderRadius: 4, color: "#9CA3AF",
+                                                                            fontSize: 11, fontWeight: 700, cursor: "pointer",
+                                                                            fontFamily: "'DM Mono', monospace",
+                                                                        }}
+                                                                    >
+                                                                        ×
+                                                                    </button>
+                                                                </div>
+                                                            )}
+
+                                                            {isConnectedThis && (
+                                                                <div style={{
+                                                                    display: "flex", alignItems: "center",
+                                                                    justifyContent: "space-between",
+                                                                    padding: "7px 10px",
+                                                                    background: "rgba(16,185,129,0.07)",
+                                                                    border: "1px solid rgba(16,185,129,0.22)",
+                                                                    borderRadius: 4,
+                                                                    animation: "cop-pulse 2s ease-in-out infinite",
+                                                                }}>
+                                                                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                                                                        <div style={{
+                                                                            width: 7, height: 7, borderRadius: "50%",
+                                                                            background: "#10B981", flexShrink: 0,
+                                                                            boxShadow: "0 0 7px rgba(16,185,129,0.9)",
+                                                                        }} />
+                                                                        <span style={{
+                                                                            fontSize: 11, fontWeight: 600, color: "#10B981",
+                                                                            fontFamily: "'DM Mono', monospace", letterSpacing: "0.12em",
+                                                                        }}>
+                                                                            {fmt(callDuration)}
+                                                                        </span>
+                                                                    </div>
+                                                                    <button
+                                                                        className="cop-btn"
+                                                                        onClick={() => voiceCall.endCall()}
+                                                                        style={{
+                                                                            display: "flex", alignItems: "center", gap: 5,
+                                                                            padding: "4px 9px",
+                                                                            background: "rgba(239,68,68,0.1)",
+                                                                            border: "1px solid rgba(239,68,68,0.28)",
+                                                                            borderRadius: 4, color: "#EF4444",
+                                                                            fontSize: 10, fontWeight: 700, cursor: "pointer",
+                                                                            fontFamily: "'DM Mono', monospace", letterSpacing: "0.1em",
+                                                                            animation: "cop-red-glow 2s ease-in-out infinite",
+                                                                        }}
+                                                                    >
+                                                                        <PhoneOffIcon size={10} />
+                                                                        END
+                                                                    </button>
+                                                                </div>
+                                                            )}
                                                         </div>
-                                                        <button
-                                                            className="text-xs px-2.5 py-1.5 font-semibold transition-colors shrink-0"
-                                                            style={{
-                                                                backgroundColor: "rgba(255,215,0,0.12)",
-                                                                color: "#FFD700",
-                                                                border: "1px solid rgba(255,215,0,0.25)",
-                                                                borderRadius: "4px",
-                                                            }}
-                                                        >
-                                                            Contact
-                                                        </button>
-                                                    </div>
-                                                ) : (
-                                                    <div
-                                                        className="text-xs"
-                                                        style={{ color: "#4B5563" }}
-                                                    >
+                                                    );
+                                                })() : (
+                                                    <div className="text-xs" style={{ color: "#4B5563" }}>
                                                         Not assigned yet
                                                     </div>
                                                 )}

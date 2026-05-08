@@ -4,6 +4,10 @@ import { useCallopContext } from "../hooks/useCallopContext";
 import CallopVoiceCall from "./CallopVoiceCall";
 import CallOpOngoingEmergency from "./CallOpOngoingEmergency";
 import HospitalStatusTab from "./HospitalStatusTab";
+import { useAuthContext } from "../hooks/useAuthContext";
+import { useLogout } from "../hooks/useLogout";
+import UserImage from "./UserImage";
+import useVoiceCall from "../hooks/useVoiceCall";
 
 const NAV_ITEMS = [
     { id: "new_emergency",    label: "New Emergency",  icon: "＋" },
@@ -15,6 +19,13 @@ const NAV_ITEMS = [
 const CallOpDashboard = () => {
     const [activeTab, setActiveTab] = useState("new_emergency");
     const { isConnected } = useCallopContext();
+    const { user } = useAuthContext();
+    const { logout } = useLogout();
+    const voiceCall = useVoiceCall();
+
+    const initials = user
+        ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase()
+        : "";
 
     return (
         <div className="h-full w-full flex" style={{ backgroundColor: "#0A0E1A" }}>
@@ -22,36 +33,55 @@ const CallOpDashboard = () => {
             <div
                 className="flex flex-col h-full shrink-0"
                 style={{
-                    width: "176px",
+                    width: "280px",
                     backgroundColor: "#0A0E1A",
                     borderRight: "1px solid #1F2937",
                 }}
             >
-                {/* Brand + connection */}
+                {/* User profile header */}
                 <div
-                    className="px-4 py-3 shrink-0"
+                    className="px-4 py-3 shrink-0 flex items-center gap-3"
                     style={{ borderBottom: "1px solid #1F2937" }}
                 >
-                    <div
-                        className="text-xs font-bold uppercase tracking-widest"
-                        style={{ color: "#4B5563", letterSpacing: "0.18em" }}
-                    >
-                        Call Operator
+                    <div style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: "50%",
+                        overflow: "hidden",
+                        background: "#1C2740",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: "#4B5A72",
+                        flexShrink: 0,
+                    }}>
+                        {user?.profileImage ? (
+                            <UserImage user_img={user.profileImage} rounded />
+                        ) : (
+                            initials || "?"
+                        )}
                     </div>
-                    <div className="flex items-center gap-1.5 mt-1.5">
-                        <span
-                            className="w-1.5 h-1.5 rounded-full"
-                            style={{
-                                backgroundColor: isConnected ? "#00C853" : "#4B5563",
-                                boxShadow: isConnected ? "0 0 4px #00C853" : "none",
-                            }}
-                        />
-                        <span
-                            className="text-xs font-medium"
-                            style={{ color: isConnected ? "#00C853" : "#4B5563" }}
-                        >
-                            {isConnected ? "Live" : "Offline"}
+                    <div className="flex flex-col min-w-0">
+                        <span className="text-sm font-semibold truncate" style={{ color: "#F9FAFB" }}>
+                            {user?.firstName} {user?.lastName}
                         </span>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                            <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{
+                                    backgroundColor: isConnected ? "#00C853" : "#4B5563",
+                                    boxShadow: isConnected ? "0 0 4px #00C853" : "none",
+                                }}
+                            />
+                            <span
+                                className="text-xs font-medium"
+                                style={{ color: isConnected ? "#00C853" : "#4B5563" }}
+                            >
+                                {isConnected ? "Live" : "Offline"}
+                            </span>
+                        </div>
                     </div>
                 </div>
 
@@ -63,7 +93,7 @@ const CallOpDashboard = () => {
                             <button
                                 key={item.id}
                                 onClick={() => setActiveTab(item.id)}
-                                className="flex items-center gap-2.5 px-4 py-2.5 text-left transition-colors w-full"
+                                className="flex items-center gap-3 px-5 py-3.5 text-left transition-colors w-full"
                                 style={{
                                     backgroundColor: active ? "#111827" : "transparent",
                                     color: active ? "#F9FAFB" : "#4B5563",
@@ -83,9 +113,9 @@ const CallOpDashboard = () => {
                                 }}
                             >
                                 <span
-                                    className="text-sm shrink-0"
+                                    className="text-base shrink-0"
                                     style={{
-                                        width: "16px",
+                                        width: "20px",
                                         textAlign: "center",
                                         color: active ? "#3B82F6" : "inherit",
                                     }}
@@ -93,7 +123,7 @@ const CallOpDashboard = () => {
                                     {item.icon}
                                 </span>
                                 <span
-                                    className="text-xs font-semibold uppercase tracking-wide truncate"
+                                    className="text-sm font-semibold uppercase tracking-wide truncate"
                                     style={{ letterSpacing: "0.06em" }}
                                 >
                                     {item.label}
@@ -108,7 +138,29 @@ const CallOpDashboard = () => {
                     className="shrink-0 p-3"
                     style={{ borderTop: "1px solid #1F2937" }}
                 >
-                    <CallopVoiceCall />
+                    <CallopVoiceCall voiceCall={voiceCall} />
+                </div>
+
+                {/* Logout */}
+                <div
+                    className="shrink-0 px-3 pb-3"
+                >
+                    <button
+                        onClick={logout}
+                        className="flex items-center gap-3 px-5 py-3 w-full rounded-md transition-colors"
+                        style={{ color: "#EF4444", background: "transparent" }}
+                        onMouseEnter={(e) => e.currentTarget.style.background = "rgba(239,68,68,0.08)"}
+                        onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+                    >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                            <polyline points="16 17 21 12 16 7" />
+                            <line x1="21" y1="12" x2="9" y2="12" />
+                        </svg>
+                        <span className="text-sm font-semibold uppercase tracking-wide" style={{ letterSpacing: "0.06em" }}>
+                            Log out
+                        </span>
+                    </button>
                 </div>
             </div>
 
@@ -120,7 +172,7 @@ const CallOpDashboard = () => {
                 {activeTab === "new_emergency" && (
                     <CallOpNewEmergencyForm setActiveTab={setActiveTab} />
                 )}
-                {activeTab === "ongoing_emergency" && <CallOpOngoingEmergency />}
+                {activeTab === "ongoing_emergency" && <CallOpOngoingEmergency voiceCall={voiceCall} />}
                 {activeTab === "hospital_status" && <HospitalStatusTab />}
                 {activeTab === "settings" && (
                     <div className="flex flex-col items-center justify-center h-full gap-2">

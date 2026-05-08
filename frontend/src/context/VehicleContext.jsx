@@ -111,11 +111,12 @@ export const vehicleReducer = (state, action) => {
 };
 
 export const VehicleContextProvider = ({ children }) => {
-    const { user } = useAuthContext();
+    const { user, dispatch: authDispatch } = useAuthContext();
     const [socket, setSocket] = useState(null);
     const [isConnected, setIsConnected] = useState(false);
     const [isOffline, setIsOffline] = useState(!navigator.onLine);
     const [pendingLocationCount, setPendingLocationCount] = useState(0);
+    const [socketEpoch, setSocketEpoch] = useState(0);
     const [state, dispatch] = useReducer(vehicleReducer, {
         vin: null,
         location: null,
@@ -130,8 +131,12 @@ export const VehicleContextProvider = ({ children }) => {
     let tempEmergency = null;
     const locationRef = useRef();
     const socketRef = useRef(null);
+    const userRef = useRef(user);
+    const reconnectTimerRef = useRef(null);
     const isOfflineRef = useRef(!navigator.onLine);
     const locationQueueRef = useRef([]);
+
+    useEffect(() => { userRef.current = user; }, [user]);
 
     const emitOrQueueLocation = useCallback((location) => {
         if (isOfflineRef.current || !socketRef.current?.connected) {
@@ -225,9 +230,7 @@ export const VehicleContextProvider = ({ children }) => {
 
         // make a new socket to the server
         const newSocket = io("ws://localhost:4000/fleet", {
-            auth: {
-                token: user.token,
-            },
+            auth: (cb) => cb({ token: userRef.current?.token }),
         });
 
         socketRef.current = newSocket;
@@ -238,8 +241,33 @@ export const VehicleContextProvider = ({ children }) => {
             flushLocationQueue();
         });
 
-        newSocket.on("disconnect", () => {
+        newSocket.on("disconnect", (reason) => {
             setIsConnected(false);
+            console.log("[FleetSocket] disconnect reason:", reason);
+            if (reason === "io client disconnect") return;
+            if (!reconnectTimerRef.current) {
+                reconnectTimerRef.current = setTimeout(() => {
+                    reconnectTimerRef.current = null;
+                    if (!socketRef.current?.connected) {
+                        setSocketEpoch((e) => e + 1);
+                    }
+                }, 3000);
+            }
+        });
+
+        newSocket.on("connect_error", (err) => {
+            console.error("[FleetSocket] connect_error:", err.message);
+            if (err.message?.includes("Authentication error")) {
+                localStorage.removeItem("user");
+                authDispatch({ type: "LOGOUT" });
+            } else if (!reconnectTimerRef.current) {
+                reconnectTimerRef.current = setTimeout(() => {
+                    reconnectTimerRef.current = null;
+                    if (!socketRef.current?.connected) {
+                        setSocketEpoch((e) => e + 1);
+                    }
+                }, 3000);
+            }
         });
         newSocket.on("new_request", (emergency) => {
             dispatch({ type: "SET_NEW_EMERGENCY", payload: { emergency } });
@@ -289,22 +317,16 @@ export const VehicleContextProvider = ({ children }) => {
 
         newSocket.on("request_cancel", (emergencyId) => {
             console.log("request canceled");
-            dispatch({
-                type: "UNSET_CURRENT_EMERGENCY",
-            });
-            dispatch({
-                type: "UNSET_NEW_EMERGENCY",
-            });
+            dispatch({ type: "UNSET_CURRENT_EMERGENCY" });
+            dispatch({ type: "UNSET_NEW_EMERGENCY" });
+            dispatch({ type: "UNSET_PATIENT" });
         });
 
         newSocket.on("reject_confirm", (emergencyId) => {
             console.log("reject confirm");
-            dispatch({
-                type: "UNSET_CURRENT_EMERGENCY",
-            });
-            dispatch({
-                type: "UNSET_NEW_EMERGENCY",
-            });
+            dispatch({ type: "UNSET_CURRENT_EMERGENCY" });
+            dispatch({ type: "UNSET_NEW_EMERGENCY" });
+            dispatch({ type: "UNSET_PATIENT" });
         });
 
         newSocket.on("picked_confirm", (emergencyId) => {
@@ -353,15 +375,19 @@ export const VehicleContextProvider = ({ children }) => {
 
         // call back
         return () => {
-            // Cleanup on unmount
+            if (reconnectTimerRef.current) {
+                clearTimeout(reconnectTimerRef.current);
+                reconnectTimerRef.current = null;
+            }
             newSocket.off("new_request");
             newSocket.off("assigned");
             newSocket.off("request_cancel");
             newSocket.off("reject_confirm");
+            newSocket.off("connect_error");
             newSocket.disconnect();
             socketRef.current = null;
         };
-    }, [user, flushLocationQueue]);
+    }, [user, socketEpoch, flushLocationQueue]);
 
     // set isConnected to fleet manager
     useEffect(() => {

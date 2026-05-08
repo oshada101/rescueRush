@@ -30,10 +30,14 @@ class OngoingEmergencyManager {
                     .populate("callOp");
 
                 for (const emergency of emergencies) {
-                    this.ongoingEmergencies.set(
-                        emergency._id.toString(),
-                        new OngoingEmergency(emergency, [])
-                    );
+                    const oe = new OngoingEmergency(emergency, []);
+                    for (const patient of emergency.patients || []) {
+                        if (patient.vehicle) {
+                            oe.vehicleRequestStatus[patient.vehicle.toString()] = "assigned";
+                        }
+                    }
+                    if (oe.arePatientsAssigned()) oe.status = "assigned";
+                    this.ongoingEmergencies.set(emergency._id.toString(), oe);
                 }
 
                 console.log(`[Rehydrate] Rehydrated ${emergencies.length} emergenc(y/ies) from Redis-guided MongoDB lookup`);
@@ -56,7 +60,14 @@ class OngoingEmergencyManager {
 
             for (const emergency of emergencies) {
                 const id = emergency._id.toString();
-                this.ongoingEmergencies.set(id, new OngoingEmergency(emergency, []));
+                const oe = new OngoingEmergency(emergency, []);
+                for (const patient of emergency.patients || []) {
+                    if (patient.vehicle) {
+                        oe.vehicleRequestStatus[patient.vehicle.toString()] = "assigned";
+                    }
+                }
+                if (oe.arePatientsAssigned()) oe.status = "assigned";
+                this.ongoingEmergencies.set(id, oe);
 
                 // Restore Redis state for each emergency found in Mongo
                 redisClient.hset(`emergency:state:${id}`, {
@@ -147,7 +158,7 @@ class OngoingEmergencyManager {
             const otherVehicleIds = emergency.getPendingVehicles();
             for (const vehicleId of otherVehicleIds) {
                 this.fleetManager.sendCancelMessage(vehicleId, emergency.id);
-                emergency.cancelVehicleRequest(vehicleId);
+                await emergency.cancelVehicleRequest(vehicleId);
             }
         }
 
@@ -198,7 +209,7 @@ class OngoingEmergencyManager {
 
         const emergency = this.ongoingEmergencies.get(emergencyId.toString());
 
-        emergency.cancelVehicleRequest(vehicleId);
+        await emergency.cancelVehicleRequest(vehicleId);
     }
 
     // add hospital details to a patient

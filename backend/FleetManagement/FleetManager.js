@@ -205,6 +205,22 @@ class FleetManager {
                 vehicle: vehicleWithDriver,
             });
 
+            // push last known location immediately so callop map doesn't wait 15s
+            if (callSock) {
+                const vehicleIdStr = vehicleId.toString();
+                redisClient.hgetall(`vehicle:location:${vehicleIdStr}`)
+                    .then((loc) => {
+                        if (loc?.lat && loc?.lng) {
+                            this.fleetSocket.sendMessage(callSock, "vehicle_location_update", {
+                                vehicleId: vehicleIdStr,
+                                coords: { lat: parseFloat(loc.lat), lng: parseFloat(loc.lng) },
+                                updatedAt: loc.updatedAt || new Date().toISOString(),
+                            });
+                        }
+                    })
+                    .catch(() => {});
+            }
+
             this.fleetSocket.sendMessage(socketId, "assigned", {
                 emergencyId,
                 patient,
@@ -262,11 +278,19 @@ class FleetManager {
             this.aiEngine.checkCoverageGaps(vehicleId.toString())
                 .catch((err) => console.error("[AIEngine] checkCoverageGaps error:", err.message));
 
-            this.fleetSocket.sendMessage(
-                socketId,
-                "reject_confirm",
-                emergencyId
-            ); // send assign confimation message
+            this.fleetSocket.sendMessage(socketId, "reject_confirm", emergencyId);
+
+            // notify callop that vehicle was unassigned
+            try {
+                const callopId = this.emergencyManager.getCallopId(emergencyId);
+                const callSock = this.getCallopSockFromId(callopId);
+                if (callSock) {
+                    this.fleetSocket.sendMessage(callSock, "vehicle_unassign", {
+                        emergencyId,
+                        vehicleId: vehicleId.toString(),
+                    });
+                }
+            } catch (_) {}
 
             const nextVehicleId =
                 this.emergencyManager.nextNearVehicleId(emergencyId);
@@ -311,12 +335,18 @@ class FleetManager {
 
     // update location of a vehicle
     async updateLocation(socketId, location) {
-        const vehicleId = this.socketToVehicle[socketId]; // get vehicle if from socketId
+        const vehicleId = this.socketToVehicle[socketId];
         try {
-            const updatedVehicle = await Vehicle.updateLocation(
-                vehicleId,
-                location.location
-            );
+            const lat = location.lat;
+            const lng = location.lng;
+
+            if (lat == null || lng == null) {
+                throw new Error("Invalid location: lat and lng required");
+            }
+
+            const updatedVehicle = await Vehicle.updateLocation(vehicleId, {
+                coordinates: [lng, lat],
+            });
 
             this.fleetSocket.sendMessage(
                 socketId,
@@ -324,52 +354,45 @@ class FleetManager {
                 updatedVehicle
             );
 
-            // Extract lat/lng from location payload
-            const coords = location.location;
-            const lat = coords.lat ?? coords.coordinates?.[1];
-            const lng = coords.lng ?? coords.coordinates?.[0];
+            const updatedAt = new Date().toISOString();
+            const vehicleIdStr = vehicleId.toString();
 
-            if (lat != null && lng != null) {
-                const updatedAt = new Date().toISOString();
-                const vehicleIdStr = vehicleId.toString();
+            // Fire-and-forget: update Redis location hash
+            redisClient.hset(`vehicle:location:${vehicleIdStr}`, {
+                lat,
+                lng,
+                updatedAt,
+            }).catch((err) => console.error("[Redis] hset location error:", err.message));
 
-                // Fire-and-forget: update Redis location hash
-                redisClient.hset(`vehicle:location:${vehicleIdStr}`, {
-                    lat,
-                    lng,
-                    updatedAt,
-                }).catch((err) => console.error("[Redis] hset location error:", err.message));
+            // Fire-and-forget: publish to fleet:events
+            redisClient.publish(
+                "fleet:events",
+                JSON.stringify({ type: "location", vehicleId: vehicleIdStr, coords: { lat, lng } })
+            ).catch((err) => console.error("[Redis] publish location error:", err.message));
 
-                // Fire-and-forget: publish to fleet:events
-                redisClient.publish(
-                    "fleet:events",
-                    JSON.stringify({ type: "location", vehicleId: vehicleIdStr, coords: { lat, lng } })
-                ).catch((err) => console.error("[Redis] publish location error:", err.message));
+            // Fire-and-forget: write GPS history to MongoDB
+            const activeEmergency = this.emergencyManager.getEmergencyByVehicleId(vehicleIdStr);
+            GpsHistory.create({
+                vehicle: vehicleId,
+                location: { type: "Point", coordinates: [lng, lat] },
+                emergency: activeEmergency ? activeEmergency.id : null,
+                recordedAt: new Date(),
+            }).catch((err) => console.error("[GpsHistory] create error:", err.message));
 
-                // Fire-and-forget: write GPS history to MongoDB
-                const activeEmergency = this.emergencyManager.getEmergencyByVehicleId(vehicleIdStr);
-                GpsHistory.create({
-                    vehicle: vehicleId,
-                    location: { type: "Point", coordinates: [lng, lat] },
-                    emergency: activeEmergency ? activeEmergency.id : null,
-                    recordedAt: new Date(),
-                }).catch((err) => console.error("[GpsHistory] create error:", err.message));
-
-                // Emit directly to callop watching this vehicle's emergency
-                if (activeEmergency) {
-                    try {
-                        const callopId = activeEmergency.getCallopId();
-                        const callopSocketId = this.getCallopSockFromId(callopId);
-                        if (callopSocketId) {
-                            this.fleetSocket.sendMessage(callopSocketId, "vehicle_location_update", {
-                                vehicleId: vehicleIdStr,
-                                coords: { lat, lng },
-                                updatedAt: new Date(),
-                            });
-                        }
-                    } catch (err) {
-                        console.error("[FleetManager] callop notify error:", err.message);
+            // Emit directly to callop watching this vehicle's emergency
+            if (activeEmergency) {
+                try {
+                    const callopId = activeEmergency.getCallopId();
+                    const callopSocketId = this.getCallopSockFromId(callopId);
+                    if (callopSocketId) {
+                        this.fleetSocket.sendMessage(callopSocketId, "vehicle_location_update", {
+                            vehicleId: vehicleIdStr,
+                            coords: { lat, lng },
+                            updatedAt: new Date(),
+                        });
                     }
+                } catch (err) {
+                    console.error("[FleetManager] callop notify error:", err.message);
                 }
             }
         } catch (error) {

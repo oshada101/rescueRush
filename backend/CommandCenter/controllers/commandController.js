@@ -41,8 +41,8 @@ export const getOverview = async (req, res) => {
 export const getVehicles = async (req, res) => {
     try {
         const vehicles = await Vehicle.find({})
-            .populate("driver", "name email")
-            .populate("paramedic", "name email")
+            .populate("driver", "name email firstName")
+            .populate("paramedic", "name email firstName")
             .lean();
 
         const vehiclesWithGaps = vehicles.map((v) => {
@@ -66,8 +66,8 @@ export const getEmergencies = async (req, res) => {
     try {
         const emergencies = await Emergency.find({})
             .populate("callOp", "name email")
-            .populate("patients", "name")
-            .populate("assignedVehicles", "vin status")
+            .populate("patients", "name age status emergencyType details bloodPressure pulse temperature guardianContact")
+            .populate("assignedVehicles", "vin status model registrationNumber")
             .lean();
 
         const result = emergencies.map((e) => {

@@ -8,27 +8,27 @@ import ScheduleMaintain from "./ScheduleMaintain";
 import OfflineBanner from "./OfflineBanner";
 
 const C = {
-  bg: "#0A0E1A",
-  card: "#111827",
-  border: "#1F2937",
-  primary: "#F9FAFB",
-  muted: "#4B5563",
-  active: "#00C853",
-  working: "#FF8C00",
-  offline: "#4B5563",
+  bg: "#0F1319",
+  card: "#1A2035",
+  border: "#252E45",
+  primary: "#F0F4FF",
+  muted: "#4E6080",
+  active: "#10B981",
+  working: "#F59E0B",
+  offline: "#4E6080",
   blue: "#3B82F6",
-  red: "#FF3B3B",
+  red: "#EF4444",
 };
 
 function getStatus(isConnected, currentEmergency) {
-  if (!isConnected) return { label: "OFFLINE", color: C.offline };
-  if (currentEmergency) return { label: "WORKING", color: C.working };
-  return { label: "ACTIVE", color: C.active };
+  if (!isConnected) return { label: "Offline", color: C.offline };
+  if (currentEmergency) return { label: "On Call", color: C.working };
+  return { label: "Active", color: C.active };
 }
 
 function HomeIcon() {
   return (
-    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
       <polyline points="9 22 9 12 15 12 15 22"/>
     </svg>
@@ -37,7 +37,7 @@ function HomeIcon() {
 
 function WrenchIcon() {
   return (
-    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/>
     </svg>
   );
@@ -45,7 +45,7 @@ function WrenchIcon() {
 
 function PackageIcon() {
   return (
-    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <line x1="16.5" y1="9.4" x2="7.5" y2="4.21"/>
       <path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/>
       <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
@@ -56,7 +56,7 @@ function PackageIcon() {
 
 function LogoutIcon() {
   return (
-    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
       <polyline points="16 17 21 12 16 7"/>
       <line x1="21" y1="12" x2="9" y2="12"/>
@@ -89,11 +89,10 @@ const DriverDashboard = () => {
 
   const { logout } = useLogout();
 
-  // Screen flash when new emergency arrives
   useEffect(() => {
     if (newEmergency && !prevNewEmergency.current) {
       setIsFlashing(true);
-      const t = setTimeout(() => setIsFlashing(false), 700);
+      const t = setTimeout(() => setIsFlashing(false), 800);
       return () => clearTimeout(t);
     }
     prevNewEmergency.current = newEmergency;
@@ -113,69 +112,61 @@ const DriverDashboard = () => {
       display: "flex",
       flexDirection: "column",
       background: C.bg,
-      fontFamily: "'DM Mono', 'Courier New', monospace",
+      fontFamily: "'Inter', system-ui, sans-serif",
       color: C.primary,
       position: "relative",
       overflow: "hidden",
     }}>
-      {/* Screen flash overlay on new_request */}
       {isFlashing && (
         <div style={{
           position: "absolute",
           inset: 0,
           zIndex: 50,
-          background: "rgba(255,59,59,0.25)",
+          background: "rgba(239,68,68,0.2)",
           pointerEvents: "none",
-          animation: "flashFade 0.7s ease-out forwards",
+          animation: "flashFade 0.8s ease-out forwards",
         }} />
       )}
 
-      {/* Offline banner */}
       <OfflineBanner />
 
-      {/* Status banner */}
+      {/* Status bar */}
       <div style={{
-        width: "100%",
-        padding: "10px 20px",
-        background: statusColor + "18",
-        borderBottom: `2px solid ${statusColor}`,
+        padding: "10px 16px",
+        background: C.card,
+        borderBottom: `1px solid ${C.border}`,
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         flexShrink: 0,
       }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{
-            width: 10,
-            height: 10,
+            width: 8,
+            height: 8,
             borderRadius: "50%",
             background: statusColor,
-            boxShadow: `0 0 8px ${statusColor}`,
+            boxShadow: isConnected ? `0 0 6px ${statusColor}` : "none",
             display: "inline-block",
             animation: isConnected ? "dotPulse 2s ease-in-out infinite" : "none",
           }} />
-          <span style={{
-            fontSize: 14,
-            fontWeight: 800,
-            letterSpacing: "0.2em",
-            color: statusColor,
-          }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: statusColor }}>
             {statusLabel}
           </span>
         </div>
-        <div style={{ fontSize: 11, color: C.muted, letterSpacing: "0.1em" }}>
+        <span style={{ fontSize: 13, color: C.muted }}>
           {user?.firstName} {user?.lastName}
-        </div>
+        </span>
       </div>
 
-      {/* Content area */}
-      <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+      {/* Content */}
+      <div style={{ flex: 1, overflow: "hidden" }}>
         {activeTab === "home" && <DriverDashboardHome />}
         {activeTab === "maintainance" && <ScheduleMaintain />}
         {activeTab === "inventory" && <DriverInventoryTab />}
       </div>
 
-      {/* Bottom navigation */}
+      {/* Bottom nav */}
       <div style={{
         display: "flex",
         borderTop: `1px solid ${C.border}`,
@@ -196,24 +187,22 @@ const DriverDashboard = () => {
                 alignItems: "center",
                 justifyContent: "center",
                 gap: 4,
-                padding: "12px 8px",
+                padding: "10px 8px",
                 background: "none",
                 border: "none",
+                borderTop: `2px solid ${active ? C.blue : "transparent"}`,
                 cursor: "pointer",
                 color: active ? C.blue : C.muted,
-                borderTop: active ? `2px solid ${C.blue}` : "2px solid transparent",
                 transition: "color 0.15s",
-                marginTop: -1,
               }}
             >
               <Icon />
-              <span style={{ fontSize: 11, fontWeight: active ? 700 : 400, letterSpacing: "0.08em" }}>
-                {label.toUpperCase()}
+              <span style={{ fontSize: 10, fontWeight: active ? 600 : 400, letterSpacing: "0.05em" }}>
+                {label}
               </span>
             </button>
           );
         })}
-        {/* Logout */}
         <button
           onClick={onLogout}
           style={{
@@ -223,24 +212,23 @@ const DriverDashboard = () => {
             alignItems: "center",
             justifyContent: "center",
             gap: 4,
-            padding: "12px 8px",
+            padding: "10px 8px",
             background: "none",
             border: "none",
+            borderTop: "2px solid transparent",
             cursor: "pointer",
             color: C.red,
-            borderTop: "2px solid transparent",
-            marginTop: -1,
+            transition: "color 0.15s",
           }}
         >
           <LogoutIcon />
-          <span style={{ fontSize: 11, fontWeight: 400, letterSpacing: "0.08em" }}>LOGOUT</span>
+          <span style={{ fontSize: 10, fontWeight: 400, letterSpacing: "0.05em" }}>Logout</span>
         </button>
       </div>
 
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&display=swap');
         @keyframes flashFade { 0%{opacity:1} 100%{opacity:0} }
-        @keyframes dotPulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+        @keyframes dotPulse { 0%,100%{opacity:1} 50%{opacity:0.35} }
       `}</style>
     </div>
   );

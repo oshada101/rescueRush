@@ -20,8 +20,8 @@ const MapWithMarker = ({ location, isVehicle = false }) => {
                     <MapContainer
                         center={[location.lat, location.lng]}
                         zoom={16} // Set the initial zoom level
-                        style={{ height: "100%", width: "100%" }}
-                        className="border-none rounded-2xl"
+                        style={{ height: "100%", width: "100%", borderRadius: 0 }}
+                        className="border-none"
                     >
                         {/* Add a tile layer (OpenStreetMap) */}
                         <TileLayer

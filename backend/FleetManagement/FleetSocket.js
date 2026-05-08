@@ -47,22 +47,26 @@ class FleetSocket {
                 // check if the user is assigned to a vehicle
                 if (user.role === "driver" || user.role === "admin") {
                     let vehicle = await Vehicle.findOne({ driver: _id });
+                    if (!vehicle)
+                        return next(
+                            new Error("No vehicle assigned to this user")
+                        );
                     if (vehicle.paramedic) {
                         vehicle = await vehicle.populate([
                             { path: "paramedic", model: "User" },
                         ]);
                     }
-                    if (!vehicle)
-                        return next(
-                            new Error("No vehicle assigned to this user")
-                        ); // if user not assign to vehicle throw error
                     socket.vehicle = vehicle;
                 }
 
                 socket.user = user;
                 next();
             } catch (error) {
-                next(new Error("Authentication error: Invalid token"));
+                if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError" || error.name === "NotBeforeError") {
+                    next(new Error("Authentication error: Invalid token"));
+                } else {
+                    next(new Error("Server error: Temporary failure, retry"));
+                }
             }
         });
     }
@@ -172,7 +176,11 @@ class FleetSocket {
                 socket.user = user;
                 next();
             } catch (error) {
-                next(new Error("Authentication error: Invalid token"));
+                if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError" || error.name === "NotBeforeError") {
+                    next(new Error("Authentication error: Invalid token"));
+                } else {
+                    next(new Error("Server error: Temporary failure, retry"));
+                }
             }
         });
 

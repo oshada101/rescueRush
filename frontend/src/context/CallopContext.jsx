@@ -168,6 +168,31 @@ const initFleetSocket = (user, dispatch, setSocket, setIsConnected, stateRef, se
         
     });
 
+    newSocket.on("vehicle_unassign", ({ emergencyId, vehicleId }) => {
+        const current = stateRef.current.currentEmergency;
+        if (!current || current._id !== emergencyId) return;
+
+        const updatedPatients = current.patients.map((patient) => {
+            const pVehicleId = patient.vehicle?._id?.toString() ?? patient.vehicle?.toString();
+            if (pVehicleId === vehicleId) {
+                const { vehicle, ...rest } = patient;
+                return rest;
+            }
+            return patient;
+        });
+
+        dispatch({
+            type: "SET_CURRENT_EMERGENCY",
+            payload: { ...current, patients: updatedPatients },
+        });
+
+        setVehicleLocations((prev) => {
+            const next = { ...prev };
+            delete next[vehicleId];
+            return next;
+        });
+    });
+
     newSocket.on("vehicle_location_update", ({ vehicleId, coords }) => {
         if (!vehicleId || !coords) return;
         setVehicleLocations((prev) => ({
