@@ -28,7 +28,7 @@ export const getdetailsbyid = async (req, res) => {
 
 //create
 export const createDetails = async (req, res) => {
-    const { location, name,city, Bed, ICU, Emergency_Unit } = req.body;
+    const { location, name, city, availableBeds, availableICU, Emergency_Unit } = req.body;
     // add doc to db
     try {
         const User_id = req.user._id;
@@ -36,8 +36,8 @@ export const createDetails = async (req, res) => {
             location,
             name,
             city,
-            Bed,
-            ICU,
+            availableBeds,
+            availableICU,
             Emergency_Unit,
             User_id
         );
@@ -67,7 +67,7 @@ export const deleteDetails = async (req, res) => {
 //update
 export const upadateDetails = async (req, res) => {
     const { _id: id } = req.user;
-    const { location, name,city, Bed, ICU, Emergency_Unit } = req.body;
+    const { location, name, city, availableBeds, availableICU, Emergency_Unit } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ ërror: "No details" });
@@ -79,8 +79,8 @@ export const upadateDetails = async (req, res) => {
             location,
             name,
             city,
-            Bed,
-            ICU,
+            availableBeds,
+            availableICU,
             Emergency_Unit,
         },
         {

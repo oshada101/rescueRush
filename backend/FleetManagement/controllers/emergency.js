@@ -3,6 +3,7 @@ import Emergency from "../../shared/models/emergencyModel.js";
 
 import FleetManager from "../FleetManager.js";
 import Hospital from "../../shared/models/hospitalModel.js";
+import { redisClient } from "../../shared/redis.js";
 
 export const makeNewEmergency = async (req, res) => {
     const fleetManager = FleetManager.getInstance();
@@ -55,6 +56,29 @@ export const makeNewEmergency = async (req, res) => {
 
         await fleetManager.addEmergency(emergency); // add to emergency to the fleetmanager
         res.status(200).json(emergency);
+
+        // Non-blocking mass casualty detection — 3+ emergencies within 500m in 5 minutes
+        ;(async () => {
+            try {
+                const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000)
+                const nearby = await Emergency.findNearbyRecent(
+                    emergency.location,
+                    500,
+                    fiveMinutesAgo
+                ).then(results => results.filter(e => e._id.toString() !== emergency._id.toString()))
+
+                if (nearby.length >= 2) { // 2 others + this one = 3 total
+                    const epicenter = emergency.location.coordinates // [lng, lat]
+                    redisClient.publish('fleet:events', JSON.stringify({
+                        type: 'mass_casualty',
+                        emergencies: [emergency._id.toString(), ...nearby.map(e => e._id.toString())],
+                        epicenter: { lat: epicenter[1], lng: epicenter[0] }
+                    }))
+                }
+            } catch (mcErr) {
+                console.error('[MassCasualty] detection error:', mcErr.message)
+            }
+        })()
     } catch (error) {
         res.status(400).json({ error: error.message });
     }

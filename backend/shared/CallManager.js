@@ -1,16 +1,17 @@
 import User from "../shared/models/userModel.js";
 import Vehicle from "../VehicleManagement/models/vehicleModel.js";
 import CallSocket from "./CallSocket.js";
+import FleetManager from "../FleetManagement/FleetManager.js";
 
 class CallManager {
-    constructor(server) {
+    constructor(io) {
         console.log("call manager started");
         if (CallManager.instance) {
             return CallManager.instance;
         }
         CallManager.instance = this;
 
-        this.callSocket = new CallSocket(server, this);
+        this.callSocket = new CallSocket(io, this);
 
         // active users
         this.socketToUser = new Map(); // socketId -> userId
@@ -47,28 +48,29 @@ class CallManager {
 
     async handleCallRequest(socketId, receiverId, peerId) {
         try {
-            // get sender id
             const senderId = this.getUserId(socketId);
-
-            // check if the receiverId exist
             const receiverSocket = this.getSocketId(receiverId);
-
-            // get sender user data
             const sender = await User.findById(senderId);
-            if (!sender) {
-                throw new Error("sender is not found in database");
-            }
+            if (!sender) throw new Error("sender is not found in database");
 
-            this.callSocket.sendMessage(receiverSocket, "incoming_call", {
-                sender,
-                peerId,
-            });
+            this.callSocket.sendMessage(receiverSocket, "incoming_call", { sender, peerId });
+
+            // Notify command operators when paramedic initiates a call
+            if (sender.role === "paramedic") {
+                try {
+                    const vehicle = await Vehicle.findOne({ paramedic: senderId }).select("_id");
+                    const commandNs = FleetManager.getInstance().fleetSocket.getCommandNamespace();
+                    commandNs.emit("call_to_command", {
+                        vehicleId: vehicle?._id?.toString() || null,
+                        paramedicId: senderId.toString(),
+                        peerId,
+                    });
+                } catch (_) {
+                    // FleetManager may not be ready; non-fatal
+                }
+            }
         } catch (error) {
-            this.callSocket.sendMessage(
-                socketId,
-                "call_request_error",
-                error.message
-            ); // send error message
+            this.callSocket.sendMessage(socketId, "call_request_error", error.message);
         }
     }
 

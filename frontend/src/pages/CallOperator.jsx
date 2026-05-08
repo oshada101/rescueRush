@@ -1,6 +1,5 @@
 import { Navigate, useRoutes } from "react-router-dom";
 import PermissionDenied from "../components/PermissionDenied";
-import NavBar from "../components/NavBar";
 import { useAuthContext } from "../hooks/useAuthContext";
 import NotFound from "./NotFound";
 import CallOpDashboard from "../components/CallOpDashboard";
@@ -37,9 +36,8 @@ const CallOperator = () => {
 
 
     return (
-        <div className="h-screen ">
-            <NavBar />
-            <div className="h-14/15 box-border m-0">{routes}</div>
+        <div className="h-screen">
+            {routes}
         </div>
     );
 };

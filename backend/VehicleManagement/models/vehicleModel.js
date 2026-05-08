@@ -40,6 +40,22 @@ const vehicleSchema = new Schema({
         ref: "User",
         default: null
     },
+    lastSeen: {
+        type: Date,
+        default: null
+    },
+    depot: {
+        type: Schema.Types.ObjectId,
+        ref: "Depot",
+        default: null
+    },
+    inventory: [{
+        itemName:    { type: String, required: true },
+        quantity:    { type: Number, required: true, default: 0 },
+        minRequired: { type: Number, default: 1 },
+        unit:        { type: String, default: "unit" },
+        lastUpdated: { type: Date, default: Date.now }
+    }],
 });
 
 // Ensure geospatial indexing
@@ -133,12 +149,9 @@ vehicleSchema.statics.getNearestVehicleIds = async function (
     ]);
 };
 
-// update all vehicles status: offline and driver: null
+// update all vehicles status to offline; preserve driver assignment so drivers can auto-reconnect
 vehicleSchema.statics.setAllVehiclesOffline = async function () {
-    const result = await this.updateMany(
-        {},
-        { status: "offline", driver: null }
-    );
+    const result = await this.updateMany({}, { status: "offline" });
     return result.modifiedCount;
 };
 

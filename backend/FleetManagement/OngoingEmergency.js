@@ -73,7 +73,7 @@ class OngoingEmergency {
     }
 
     // cancel vehicle requests
-    cancelVehicleRequest(vehicleId) {
+    async cancelVehicleRequest(vehicleId) {
         // check if vehicleId is in the vehicleRequestStatus
         if (!this.vehicleRequestStatus[vehicleId]) {
             throw new Error("hasn't send request to vehicle: ", vehicleId);
@@ -81,6 +81,20 @@ class OngoingEmergency {
 
         // update vehicle request status
         this.vehicleRequestStatus[vehicleId] = "cancel";
+
+        // if this vehicle was assigned to a patient, clear it so the next vehicle can accept
+        const vehicleIdStr = vehicleId.toString();
+        const patient = this.emergency.patients.find(
+            (p) => p.vehicle && p.vehicle.toString() === vehicleIdStr
+        );
+        if (patient) {
+            patient.vehicle = null;
+            if (this.status === "assigned") this.status = "pending";
+            await Patient.findByIdAndUpdate(patient._id, {
+                $unset: { vehicle: 1 },
+                $set: { status: "pending" },
+            });
+        }
     }
 
     // add hospita id to a patient 

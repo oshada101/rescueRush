@@ -1,4 +1,4 @@
-import { createContext, useEffect, useReducer, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { useAuthContext } from "../hooks/useAuthContext";
 
@@ -111,9 +111,12 @@ export const vehicleReducer = (state, action) => {
 };
 
 export const VehicleContextProvider = ({ children }) => {
-    const { user } = useAuthContext();
+    const { user, dispatch: authDispatch } = useAuthContext();
     const [socket, setSocket] = useState(null);
     const [isConnected, setIsConnected] = useState(false);
+    const [isOffline, setIsOffline] = useState(!navigator.onLine);
+    const [pendingLocationCount, setPendingLocationCount] = useState(0);
+    const [socketEpoch, setSocketEpoch] = useState(0);
     const [state, dispatch] = useReducer(vehicleReducer, {
         vin: null,
         location: null,
@@ -127,6 +130,49 @@ export const VehicleContextProvider = ({ children }) => {
 
     let tempEmergency = null;
     const locationRef = useRef();
+    const socketRef = useRef(null);
+    const userRef = useRef(user);
+    const reconnectTimerRef = useRef(null);
+    const isOfflineRef = useRef(!navigator.onLine);
+    const locationQueueRef = useRef([]);
+
+    useEffect(() => { userRef.current = user; }, [user]);
+
+    const emitOrQueueLocation = useCallback((location) => {
+        if (isOfflineRef.current || !socketRef.current?.connected) {
+            locationQueueRef.current.push({ ...location, timestamp: Date.now() });
+            setPendingLocationCount(locationQueueRef.current.length);
+        } else {
+            socketRef.current.emit("location_update", location);
+        }
+    }, []);
+
+    const flushLocationQueue = useCallback(() => {
+        const queue = locationQueueRef.current;
+        if (!queue.length || !socketRef.current?.connected) return;
+        queue.forEach((loc) => socketRef.current.emit("location_update", loc));
+        locationQueueRef.current = [];
+        setPendingLocationCount(0);
+    }, []);
+
+    // offline/online detection
+    useEffect(() => {
+        const handleOffline = () => {
+            isOfflineRef.current = true;
+            setIsOffline(true);
+        };
+        const handleOnline = () => {
+            isOfflineRef.current = false;
+            setIsOffline(false);
+            flushLocationQueue();
+        };
+        window.addEventListener("offline", handleOffline);
+        window.addEventListener("online", handleOnline);
+        return () => {
+            window.removeEventListener("offline", handleOffline);
+            window.removeEventListener("online", handleOnline);
+        };
+    }, [flushLocationQueue]);
 
     // set intial state values
     useEffect(() => {
@@ -163,7 +209,7 @@ export const VehicleContextProvider = ({ children }) => {
 
         // async wrapper to update the location
         const fetchLocation = async () => {
-            await updateLocation(locationRef, dispatch);
+            await updateLocation(locationRef, dispatch, emitOrQueueLocation);
         };
 
         fetchData();
@@ -176,30 +222,60 @@ export const VehicleContextProvider = ({ children }) => {
 
         // Cleanup interval on unmount
         return () => clearInterval(locationInterval);
-    }, []);
+    }, [emitOrQueueLocation]);
 
     // make a socket connection with fleet management
     useEffect(() => {
     if (!user || (user.role !== "driver" && user.role !== "admin")|| !user?.token) return; // check if user is a driver
 
         // make a new socket to the server
-        const newSocket = io("ws://localhost:4500", {
-            auth: {
-                token: user.token,
-            },
+        const newSocket = io("ws://localhost:4000/fleet", {
+            auth: (cb) => cb({ token: userRef.current?.token }),
         });
+
+        socketRef.current = newSocket;
 
         // listeners
         newSocket.on("connect", () => {
             setIsConnected(true);
+            flushLocationQueue();
         });
 
-        newSocket.on("disconnect", () => {
+        newSocket.on("disconnect", (reason) => {
             setIsConnected(false);
+            console.log("[FleetSocket] disconnect reason:", reason);
+            if (reason === "io client disconnect") return;
+            if (!reconnectTimerRef.current) {
+                reconnectTimerRef.current = setTimeout(() => {
+                    reconnectTimerRef.current = null;
+                    if (!socketRef.current?.connected) {
+                        setSocketEpoch((e) => e + 1);
+                    }
+                }, 3000);
+            }
+        });
+
+        newSocket.on("connect_error", (err) => {
+            console.error("[FleetSocket] connect_error:", err.message);
+            if (err.message?.includes("Authentication error")) {
+                localStorage.removeItem("user");
+                authDispatch({ type: "LOGOUT" });
+            } else if (!reconnectTimerRef.current) {
+                reconnectTimerRef.current = setTimeout(() => {
+                    reconnectTimerRef.current = null;
+                    if (!socketRef.current?.connected) {
+                        setSocketEpoch((e) => e + 1);
+                    }
+                }, 3000);
+            }
         });
         newSocket.on("new_request", (emergency) => {
             dispatch({ type: "SET_NEW_EMERGENCY", payload: { emergency } });
             tempEmergency = emergency;
+            if ('speechSynthesis' in window) {
+                const msg = `New emergency assigned. ${emergency.emergencyType}. Please respond.`
+                window.speechSynthesis.speak(new SpeechSynthesisUtterance(msg))
+            }
         });
         newSocket.on("fleet_connected", (vehicle) => {
             if (vehicle && vehicle.paramedic) {
@@ -241,22 +317,16 @@ export const VehicleContextProvider = ({ children }) => {
 
         newSocket.on("request_cancel", (emergencyId) => {
             console.log("request canceled");
-            dispatch({
-                type: "UNSET_CURRENT_EMERGENCY",
-            });
-            dispatch({
-                type: "UNSET_NEW_EMERGENCY",
-            });
+            dispatch({ type: "UNSET_CURRENT_EMERGENCY" });
+            dispatch({ type: "UNSET_NEW_EMERGENCY" });
+            dispatch({ type: "UNSET_PATIENT" });
         });
 
         newSocket.on("reject_confirm", (emergencyId) => {
             console.log("reject confirm");
-            dispatch({
-                type: "UNSET_CURRENT_EMERGENCY",
-            });
-            dispatch({
-                type: "UNSET_NEW_EMERGENCY",
-            });
+            dispatch({ type: "UNSET_CURRENT_EMERGENCY" });
+            dispatch({ type: "UNSET_NEW_EMERGENCY" });
+            dispatch({ type: "UNSET_PATIENT" });
         });
 
         newSocket.on("picked_confirm", (emergencyId) => {
@@ -278,6 +348,9 @@ export const VehicleContextProvider = ({ children }) => {
                 type: "SET_HOSPITAL",
                 payload: { hospital },
             });
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Patient picked up. Proceed to ${hospital.name}.`))
+            }
         });
 
         newSocket.on("dropoff_confirm", () => {
@@ -296,19 +369,25 @@ export const VehicleContextProvider = ({ children }) => {
             });
         });
 
-        setSocket(newSocket); // set socket state
+        setSocket(newSocket);
+        socketRef.current = newSocket;
         console.log("socket is created: ", newSocket);
 
         // call back
         return () => {
-            // Cleanup on unmount
+            if (reconnectTimerRef.current) {
+                clearTimeout(reconnectTimerRef.current);
+                reconnectTimerRef.current = null;
+            }
             newSocket.off("new_request");
             newSocket.off("assigned");
             newSocket.off("request_cancel");
             newSocket.off("reject_confirm");
+            newSocket.off("connect_error");
             newSocket.disconnect();
+            socketRef.current = null;
         };
-    }, [user]);
+    }, [user, socketEpoch, flushLocationQueue]);
 
     // set isConnected to fleet manager
     useEffect(() => {
@@ -326,6 +405,8 @@ export const VehicleContextProvider = ({ children }) => {
                 socket,
                 setSocket,
                 isConnected,
+                isOffline,
+                pendingLocationCount,
             }}
         >
             {children}
@@ -334,7 +415,7 @@ export const VehicleContextProvider = ({ children }) => {
 };
 
 // update the vehicle location
-const updateLocation = async (locationRef, dispatch) => {
+const updateLocation = async (locationRef, dispatch, onNewLocation) => {
     try {
         console.log("update location");
         // get the current position
@@ -359,6 +440,8 @@ const updateLocation = async (locationRef, dispatch) => {
                     type: "SET_LOCATION",
                     payload: { location: newLocation },
                 });
+                // emit or queue for offline handling
+                onNewLocation?.(newLocation);
             },
             (error) => {
                 console.log("Error getting location:", error.message);

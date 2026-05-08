@@ -7,9 +7,11 @@ const useVoiceCall = () => {
     const [peerId, setPeerId] = useState("");
     const [remotePeerId, setRemotePeerId] = useState(null);
     const [participant, setParticipant] = useState(null);
+    const calleeId = useRef(null);
     const [isIncomingCall, setIsIncomingCall] = useState(false);
     const [incomingCall, setIncomingCall] = useState(null); // { call, callerId } or null
     const [isConnected, setIsConnected] = useState(false);
+    const [isCalling, setIsCalling] = useState(false);
     const peerInstance = useRef(null);
     const localStream = useRef(null);
     const remoteAudioRef = useRef(null);
@@ -17,7 +19,7 @@ const useVoiceCall = () => {
     useEffect(() => {
         if (!peerInstance.current) {
             //initiate the peer
-            const peer = new Peer();
+            const peer = new Peer(undefined, { host: 'localhost', port: 9000, path: '/peerjs' });
             peerInstance.current = peer;
 
             peer.on("open", (id) => {
@@ -34,8 +36,10 @@ const useVoiceCall = () => {
         }
 
         if (!socket) return;
-        socket.on("call_rejected", ({ receiverId }) => {
-            alert(`Call rejected by ${receiverId}`);
+        socket.on("call_rejected", () => {
+            setIsCalling(false);
+            setRemotePeerId(null);
+            calleeId.current = null;
         });
 
         socket.on("call_accepted", ({ receiverId, peerId }) => {
@@ -135,6 +139,7 @@ const useVoiceCall = () => {
                             });
                         }
                         setIsConnected(true);
+                        setIsCalling(false);
                         setIsIncomingCall(false);
                     });
 
@@ -162,9 +167,9 @@ const useVoiceCall = () => {
     };
 
     const callRequest = (receiverId) => {
-        console.log("call request", receiverId);
+        calleeId.current = receiverId;
+        setIsCalling(true);
         socket.emit("call_request", { receiverId, peerId });
-        console.log("sent call request: ", { receiverId, peerId });
     };
 
     const initiateCall = (remotePeerId) => {
@@ -192,6 +197,7 @@ const useVoiceCall = () => {
                             });
                         }
                         setIsConnected(true);
+                        setIsCalling(false);
                         setIsIncomingCall(false);
                     });
                     call.on("error", (err) => {
@@ -212,9 +218,9 @@ const useVoiceCall = () => {
     };
 
     const endCall = () => {
-        console.log("Ending call...");
+        const participantId = participant?._id ?? calleeId.current;
         socket.emit("end_call", {
-            participant: participant._id,
+            participant: participantId,
             from: user._id,
         });
         // Stop all tracks of the local stream
@@ -238,24 +244,33 @@ const useVoiceCall = () => {
 
         // Reset state
         setIsConnected(false);
+        setIsCalling(false);
         setIsIncomingCall(false);
         setRemotePeerId(null);
         setIncomingCall(null);
         setParticipant(null);
+        calleeId.current = null;
 
         if (remoteAudioRef.current) {
             remoteAudioRef.current.srcObject = null;
         }
     };
 
+    const cancelCall = () => {
+        setIsCalling(false);
+        calleeId.current = null;
+    };
+
     return {
         callRequest,
+        cancelCall,
         isIncomingCall,
         rejectIncomingCall,
         acceptIncomingCall,
         participant,
         remoteAudioRef,
         isConnected,
+        isCalling,
         endCall,
     };
 };

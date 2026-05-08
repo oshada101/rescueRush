@@ -44,6 +44,14 @@
     --color-secondary-green-800: #116a13;
     --color-secondary-green-900: #105712;
     --color-secondary-green-950: #033006;
+
+    /* RescueRush design tokens */
+    --color-surface-dark:   #0A0E1A;
+    --color-surface-card:   #111827;
+    --color-surface-border: #1F2937;
+    --color-surface-hover:  #1E2736;
+    --color-accent-blue:    #3B82F6;
+    --color-accent-purple:  #8B5CF6;
 }
 
 /* roboto mono font */
@@ -116,4 +124,15 @@ body {
 .scrollbar-hide {
   -ms-overflow-style: none;  /* IE/Edge */
   scrollbar-width: none;     /* Firefox */
+}
+
+/* Command center: number flash when metric value changes */
+@keyframes cmd-flash {
+  0%   { color: #FFD700; background-color: rgba(255, 215, 0, 0.18); }
+  100% { color: #F9FAFB; background-color: transparent; }
+}
+.cmd-value-flash {
+  animation: cmd-flash 0.65s ease-out forwards;
+  border-radius: 2px;
+  padding: 0 2px;
 }

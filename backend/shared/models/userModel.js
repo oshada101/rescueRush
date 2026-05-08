@@ -31,7 +31,7 @@ const userSchema = new Schema ({
         required: true,
         lowercase: true,
         trim: true,
-        enum: ["admin", "driver", "paramedic", "callop", "manager", "maintainer","hospital_staff"]
+        enum: ["admin", "driver", "paramedic", "callop", "manager", "maintainer", "hospital_staff", "command"]
     },
     profileImage: {
         type: String, 
@@ -53,7 +53,7 @@ userSchema.statics.createNew = async function(first, last, email, password, role
         throw Error('Password not strong enough')
     }
 
-    const roles = ["admin", "driver", "paramedic", "callop", "manager", "maintainer", "hospital_staff"] 
+    const roles = ["admin", "driver", "paramedic", "callop", "manager", "maintainer", "hospital_staff", "command"]
     if (!roles.includes(role)) {
         throw Error("Role type doesn't exitst")
     }

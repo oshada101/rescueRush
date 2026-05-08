@@ -72,10 +72,14 @@ const PatientLayout = () => {
     ]);
 
 
+    const isParamedic = user?.role === "paramedic";
+
     return (
-        <div className="h-screen ">
-            <NavBar />
-            <div className="h-14/15 box-border m-0">{routes}</div>
+        <div className="h-screen">
+            {!isParamedic && <NavBar />}
+            <div className={isParamedic ? "h-full" : "h-14/15"} style={{ boxSizing: "border-box" }}>
+                {routes}
+            </div>
         </div>
     );
 };

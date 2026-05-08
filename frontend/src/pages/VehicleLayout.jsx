@@ -102,12 +102,16 @@ const VehicleLayout = () => {
             element: <NotFound />,
         },
     ]);
+    const isDriver = user?.role === "driver";
+
     return (
-        <div className="h-screen ">
+        <div className="h-screen">
             {/* when there is a new emergency show VehicleNewEmergency */}
             {newEmergency && <VehicleNewEmergency />}
-            <NavBar />
-            <div className="h-14/15 box-border m-0">{routes}</div>
+            {!isDriver && <NavBar />}
+            <div className={isDriver ? "h-full" : "h-14/15"} style={{ boxSizing: "border-box" }}>
+                {routes}
+            </div>
         </div>
     );
 };

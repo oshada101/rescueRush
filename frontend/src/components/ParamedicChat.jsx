@@ -23,7 +23,7 @@ const ParamedicChat = () => {
         {   
             return;
         }
-        const Newsocket = io("http://localhost:4700", {
+        const Newsocket = io("http://localhost:4000/chat", {
             auth: { token: user.Token },
         });
 

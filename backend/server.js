@@ -4,11 +4,11 @@ import express from "express";
 import mongoose from "mongoose";
 import http from "http";
 import path from "path";
-import https from 'https'
+import { PeerServer } from 'peer';
+import { Server } from "socket.io";
 
 import cors from "cors";
 import FleetManager from "./FleetManagement/FleetManager.js";
-import { Server } from "socket.io";
 import { patientSocket } from "./PatientManagement/PatientSocket.js";
 import ChatSocket from "./PatientManagement/ChatSocket.js";
 
@@ -20,8 +20,11 @@ import callOpRoutes from "./CallOperatorManagement/routes/callOperator.js";
 import resourcesRoutes from "./ResourcesManagement/routes/resources.js";
 import hospitalRoutes from "./HospitalManagement/routes/hospital.js";
 import adminRoutes from "./admin/routes/admin.js";
+import commandRouter, { geocodeRouter } from "./CommandCenter/routes/command.js";
+import depotRouter from "./shared/routes/depot.js";
+import triageRouter from "./TriageAPI/routes/triage.js";
+import triageAdminRouter from "./TriageAPI/routes/triageAdmin.js";
 import requireAuth from "./shared/middleware/requireAuth.js";
-import CallOpManager from "./CallOperatorManagement/CallOpManager.js";
 import CallManager from "./shared/CallManager.js";
 
 const rootDir = path.resolve(process.cwd());
@@ -30,55 +33,17 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
-// fleet socket server
-const fleetServer = http.createServer(app);
-const fleetManager = new FleetManager(fleetServer);
-fleetServer.listen(4500, () => {
-    console.log("fleetServer started at 4500");
+// Single shared HTTP server + Socket.io instance
+// Namespaces: /fleet, /command, /call, /patient, /chat
+const httpServer = http.createServer(app);
+const io = new Server(httpServer, {
+    cors: { origin: "*" },
 });
 
-//todo: remove 
-//callop socket 
-const callopServer = http.createServer(app)
-const callopManager = new CallOpManager(callopServer)
-callopServer.listen(4400, () => {
-    console.log("callop socket started at 4400")
-})
-
-// call socket 
-const callServer = http.createServer(app)
-const callManager = new CallManager(callServer)
-callServer.listen(4444, () => {
-    console.log("call server started at 4444")
-})
-
-//Patient Management socket server
-const PatientServer = http.createServer(app)
-PatientServer.listen(4600,() => {
-    console.log("Server ruuning in port 4600")
-})
-const io = new Server(PatientServer, {
-    cors: {
-        origin: "*"
-    }, //modified cors
-})
-patientSocket(io)
-console.log("checking function io")
-
-//chat scoket server
-
-const ChatServer = http.createServer(app)
-ChatServer.listen(4700,() => {
-    console.log("Chat Server ruuning in port 4700")
-})
-const Chatio = new Server(ChatServer, {
-    cors: {
-        origin: "http://localhost:5173"
-    }, //modified ++
-})
-
-const chatsocket = new ChatSocket(Chatio)
-
+const fleetManager = new FleetManager(io);
+const callManager = new CallManager(io);
+patientSocket(io);
+const chatsocket = new ChatSocket(io);
 
 // print a message when request is received
 app.use((req, res, next) => {
@@ -94,14 +59,15 @@ app.use("/api/call_op", callOpRoutes);
 app.use("/api/resources", resourcesRoutes);
 app.use("/api/hospital", hospitalRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/command", commandRouter);
+app.use("/api", geocodeRouter);
+app.use("/api/triage", triageRouter);
+app.use("/api/admin/triage", triageAdminRouter);
+app.use("/api/depot", depotRouter);
 
 app.get("/api/uploads/:filename", (req, res) => {
     const { filename } = req.params;
-
-    // Construct the file path based on the filename
     const filePath = path.join(rootDir, "uploads", filename);
-
-    // Send the file if it exists
     res.sendFile(filePath, (err) => {
         if (err) {
             console.error("Error sending file:", err);
@@ -113,12 +79,21 @@ app.get("/api/uploads/:filename", (req, res) => {
 // connect to database
 mongoose
     .connect(process.env.MONGO_URI)
-    .then(() => {
-        const port = process.env.PORT || 5000;
-        app.listen(port, () => {
+    .then(async () => {
+        const port = process.env.PORT || 4000;
+
+        // Rehydrate in-memory emergency state from Redis/MongoDB before accepting connections
+        try {
+            await fleetManager.emergencyManager.rehydrate();
+        } catch (err) {
+            console.error("[Startup] Emergency rehydration failed:", err.message);
+        }
+
+        fleetManager.setAllVehiclesOffline();
+
+        httpServer.listen(port, () => {
             console.log(`Connected to DB and listening on port ${port}!!`);
-            // Todo: bad code
-            fleetManager.setAllVehiclesOffline();
+            console.log(`Socket.io namespaces: /fleet /command /call /patient /chat`);
         });
     })
     .catch((error) => {
@@ -127,4 +102,8 @@ mongoose
 
 console.log("connecting to database");
 
-//Start patient management server for socket
+// Self-hosted PeerJS signaling server
+const peerServer = PeerServer({ port: process.env.PEERJS_PORT || 9000, path: '/peerjs' });
+peerServer.on('connection', (client) => console.log(`[PeerJS] client connected: ${client.getId()}`));
+peerServer.on('disconnect', (client) => console.log(`[PeerJS] client disconnected: ${client.getId()}`));
+console.log(`PeerJS signaling server started on port ${process.env.PEERJS_PORT || 9000}`);

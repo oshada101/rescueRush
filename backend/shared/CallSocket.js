@@ -1,16 +1,10 @@
-import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import User from "../shared/models/userModel.js";
 import Vehicle from "../VehicleManagement/models/vehicleModel.js";
 
-// socket to connect
 class CallSocket {
-    constructor(server, callManager) {
-        this.io = new Server(server, {
-            cors: {
-                origin: "*",
-            },
-        });
+    constructor(io, callManager) {
+        this.io = io.of('/call');
         this.callManager = callManager;
 
         this.setupMiddleware();
@@ -35,11 +29,8 @@ class CallSocket {
                 // verify user
                 const { _id } = jwt.verify(token, process.env.SECRET);
                 const user = await User.findOne({ _id }).select("_id role");
-                if (
-                    user.role !== "admin" &&
-                    user.role !== "callop" &&
-                    user.role !== "driver"
-                ) {
+                const allowedRoles = ["admin", "callop", "driver", "paramedic", "command"];
+                if (!allowedRoles.includes(user.role)) {
                     return next(
                         new Error("Authentication error: Permission denied")
                     );

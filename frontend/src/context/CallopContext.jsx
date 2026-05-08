@@ -49,8 +49,9 @@ export const callopReducer = (state, action) => {
 export const CallopContextProvider = ({ children }) => {
     const { user } = useAuthContext();
     const [socket, setSocket] = useState(null);
-    const [callSocket, setCallSocket] = useState(null);
     const [isConnected, setIsConnected] = useState(false);
+    const [vehicleLocations, setVehicleLocations] = useState({});
+    const [selectedHospital, setSelectedHospital] = useState(null);
     const [state, dispatch] = useReducer(callopReducer, {
         connectedVehicles: [],
         connectedVehicleId: null,
@@ -71,19 +72,18 @@ export const CallopContextProvider = ({ children }) => {
         )
             return; // check if user is a driver
 
-        const callsock = initCallSocket(user, dispatch, setCallSocket);
         const fleetsock = initFleetSocket(
             user,
             dispatch,
             setSocket,
             setIsConnected,
-            stateRef
+            stateRef,
+            setVehicleLocations
         );
 
         // call back
         return () => {
             // Cleanup on unmount
-            callsock.disconnect();
             fleetsock.disconnect();
         };
     }, [user]);
@@ -106,7 +106,7 @@ export const CallopContextProvider = ({ children }) => {
 
     return (
         <CallopContext.Provider
-            value={{ ...state, socket, isConnected, callSocket, dispatch }}
+            value={{ ...state, socket, isConnected, dispatch, vehicleLocations, selectedHospital, setSelectedHospital }}
         >
             {children}
         </CallopContext.Provider>
@@ -114,10 +114,10 @@ export const CallopContextProvider = ({ children }) => {
 };
 
 // fleet socket
-const initFleetSocket = (user, dispatch, setSocket, setIsConnected, stateRef) => {
+const initFleetSocket = (user, dispatch, setSocket, setIsConnected, stateRef, setVehicleLocations) => {
     console.log("connecting to the fleet... ");
     // make a new socket to the server
-    const newSocket = io("ws://localhost:4500", {
+    const newSocket = io("ws://localhost:4000/fleet", {
         auth: {
             token: user.token,
         },
@@ -168,45 +168,40 @@ const initFleetSocket = (user, dispatch, setSocket, setIsConnected, stateRef) =>
         
     });
 
+    newSocket.on("vehicle_unassign", ({ emergencyId, vehicleId }) => {
+        const current = stateRef.current.currentEmergency;
+        if (!current || current._id !== emergencyId) return;
+
+        const updatedPatients = current.patients.map((patient) => {
+            const pVehicleId = patient.vehicle?._id?.toString() ?? patient.vehicle?.toString();
+            if (pVehicleId === vehicleId) {
+                const { vehicle, ...rest } = patient;
+                return rest;
+            }
+            return patient;
+        });
+
+        dispatch({
+            type: "SET_CURRENT_EMERGENCY",
+            payload: { ...current, patients: updatedPatients },
+        });
+
+        setVehicleLocations((prev) => {
+            const next = { ...prev };
+            delete next[vehicleId];
+            return next;
+        });
+    });
+
+    newSocket.on("vehicle_location_update", ({ vehicleId, coords }) => {
+        if (!vehicleId || !coords) return;
+        setVehicleLocations((prev) => ({
+            ...prev,
+            [vehicleId]: { lat: coords.lat, lng: coords.lng, updatedAt: Date.now() },
+        }));
+    });
+
     setSocket(newSocket);
     return newSocket;
 };
 
-// call socket
-const initCallSocket = (user, dispatch, setCallSocket) => {
-    // make a new socket to the server
-    const newSocket = io("ws://localhost:4400", {
-        auth: {
-            token: user.token,
-        },
-    });
-
-    // listeners
-    newSocket.on("connect", () => {
-        // send callop_connect event
-        newSocket.emit("connect_callop", user._id);
-    });
-
-    newSocket.on("disconnect", () => {
-        // clear state
-        dispatch({ type: "UNSET_VEHICLES" });
-    });
-
-    newSocket.on("callop_connected", () => {
-        // todo: handle this correctly
-    });
-
-    newSocket.on("callop_vehicle_connect_error", (error) => {
-        // todo: handle this correctly
-        console.log("callop connect error:", error);
-    });
-    newSocket.on("callop_vehicle_connect", (vehicle) => {
-        // update state
-        dispatch({ type: "SET_VEHICLE", payload: vehicle });
-        console.log(state);
-    });
-
-    setCallSocket(newSocket); // set socket state
-    console.log("socket is created: ", newSocket);
-    return newSocket;
-};
